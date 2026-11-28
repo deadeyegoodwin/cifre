@@ -220,7 +220,7 @@ public:
   // Called by Algos (like AZ) to prepare the state for the algorithms
   // selection of the next action-id. By default does nothing but
   // devived classes may override.
-  virtual void PrepareForAlgoNextActionId() { };
+  virtual void PrepareForAlgoNextActionId(bool training) { };
 
   // Get the representation of the state suitable for feeding to the
   // nnet via triton. This representation does not need to include all

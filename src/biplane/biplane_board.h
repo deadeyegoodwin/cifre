@@ -113,15 +113,31 @@ BiplaneScenario StringToBiplaneScenario(const std::string& str);
 // moves are executed simultaneously. This execution model requires
 // special handling because AZ assumes that players alternate turns
 // and from that it builds the game tree and collects data that is
-// used to train the model. The execution model is implemented by
-// maintaining additional 'player_actions_' state that is not shared
-// with AZ or with the model (that is, it is not included in the cell
-// planes). 'player_actions_' keeps track of the actions each player
-// makes (sequentially) and then applies them all at once to the board
-// state after the last player has selected an action.
-// PrepareForAlgoNextActionId() is implemented so that when AZ is
-// starting a search for the next action-ID, the board state at the
-// root of the search tree starts with no player actions.
+// used to train the model. Thus, in a given game turn one player
+// (e.g. P0) will go first and so P1 will actually see what move P0
+// chooses before P1 makes their own choice; this is not
+// simultaneous. To train the model for simultaneous play we do the
+// following:
+//
+//   - in the board state, note the player order (for example, [ P0,
+//     P1 ]; or once we allow multiple planes per player, [ P0-plane0,
+//     P0-plane1, P1-plane0, P1-plane1 ]), and what position in that
+//     order the board is in. Once the turn has advanced to the end of
+//     the turn, a new order is used which switches the order of play
+//     for the next turn ([ P1, P0 ], or [ P1-plane0, P1-plane1,
+//     P0-plane0, P0-plane1 ]); thus each player will get equal time
+//     being the "second" player with knowledge of the other player's
+//     action.
+//
+//   - only collect training samples for boards that represent
+//     start-of-turn where active player has no prior knowledge of
+//     that other player has done, and thus model is trained only from
+//     situations where it has no prior knowledge of what the other
+//     player is doing for a given turn.
+//
+//   - when using trained model for actual game play, the board state
+//     is always presented as being at start-of-turn to match how the
+//     model was trained.
 //
 // This class also provides a console representation of the opponent
 // relative to the active player.
@@ -191,10 +207,21 @@ public:
   // Return the active player.
   Player* ActivePlayer() const { return players_[active_player_id_]; }
 
-  // When an Algo (like AZ) is preparing to search for the next
-  // action, we want the state to not have any knowledge of the prior
-  // players' action selections for this turn.
-  void PrepareForAlgoNextActionId() override { player_actions_count_ = 0; }
+  // Return the ID of the opponent player. There must be exactly two
+  // players, so the opponent ID is the opposite of active player ID.
+  size_t OpponentPlayerId() const { return (active_player_id_ == 0) ? 1 : 0; }
+
+  // Return the opponent player.
+  Player* OpponentPlayer() const { return players_[OpponentPlayerId()]; }
+
+  // When not training, we want algorithm (like AZ) that is
+  // determining the next action to start from a state to not have any
+  // knowledge of the prior players' action selections for this turn.
+  void PrepareForAlgoNextActionId(bool training) override {
+    if (!training) {
+      player_order_count_ = 0; player_order_ = { active_player_id_, OpponentPlayerId() };
+    }
+  }
 
 private:
   // Don't allow default copy constructor or assignment to force the
@@ -234,9 +261,7 @@ private:
   void InitializeScenario(BiplaneScenario scenario);
   void UpdateCellPlanes();
   void UpdateValidActions();
-  void UpdateTerminalStatus(
-    const cifre::array<MatrixCoordinate, PLAYER_COUNT>& player_prev_positions,
-    const cifre::array<AbsoluteOrientation, PLAYER_COUNT>& player_prev_orientations);
+  void UpdateTerminalStatus();
 
   void FillCellPlane(const size_t pidx, const float v);
   bool ValidateCellPlanes(const size_t sidx, const size_t eidx, const float v) const;
@@ -280,13 +305,12 @@ private:
   // over, or NoPlayerId() if there is no advantage.
   cifre::array<size_t, PLAYER_COUNT> player_advantages_;
 
-  // The position of players on the board only changes once all
-  // players have selected an action and then all those actions are
-  // applied simultaneously. As each player selects an action append
-  // the [player-id, action-id] pair and then apply them once all are
-  // available.
-  size_t player_actions_count_;
-  cifre::array<std::pair<size_t, uint64_t>, PLAYER_COUNT> player_actions_;
+  // The order of players during this turn, and the index into that
+  // order indicating which player is active for the current
+  // board. FIXME, array needs to include both player ID and piece ID
+  // once multiple-pieces per player is supported.
+  size_t player_order_count_;
+  cifre::array<size_t, PLAYER_COUNT> player_order_;
 
   // ID of the currently active player.
   size_t active_player_id_;

@@ -24,7 +24,7 @@ Board::Board(
   std::pmr::memory_resource* arena) :
   logger_(logger), max_cell_distance_(max_distance * ACTION_STEP_STRAIGHT),
   visible_2d_size_((max_cell_distance_ * 2) + 1, (max_cell_distance_ * 2) + 1),
-  player_actions_count_(0), active_player_id_(starting_player_id),
+  active_player_id_(starting_player_id),
   terminal_status_(cifre::StateTerminalStatus::TerminalKind::NON_TERMINAL),
   valid_action_ids_(arena), cells_flattened_(arena)
 {
@@ -42,16 +42,27 @@ Board::Board(
     players_[idx] = players[idx];
   }
 
+#ifndef NDEBUG
+  for (size_t pidx = 0; pidx < players_.size(); ++pidx) {
+    assert(players_[pidx]->Id() == pidx);
+  }
+#endif
+
+  // A new board always starts with the move order in the turn being
+  // active-player (which is set to starting-player above) followed by
+  // other player.
+  player_order_count_ = 0;
+  player_order_ = { active_player_id_, OpponentPlayerId() };
+
   // Set players initial absolute positions, orientations, etc. based
   // on the chosen 'scenario'.
   while (true) {
     InitializeScenario(scenario);
 
     // Update terminal status for the initial position using absolute
-    // positions/orientations. Use the initial position/orientation as
-    // the previous position/orientation as well.
+    // positions/orientations.
     terminal_status_ = cifre::StateTerminalStatus::TerminalKind::NON_TERMINAL;
-    UpdateTerminalStatus(player_positions_, player_orientations_);
+    UpdateTerminalStatus();
     if ((scenario != BiplaneScenario::RANDOM) ||
         (terminal_status_.Kind() == cifre::StateTerminalStatus::TerminalKind::NON_TERMINAL)) {
       break;
@@ -69,12 +80,6 @@ Board::Board(
         player_positions_[idx], player_orientations_[idx]);
     }
   }
-
-#ifndef NDEBUG
-  for (size_t pidx = 0; pidx < players_.size(); ++pidx) {
-    assert(players_[pidx]->Id() == pidx);
-  }
-#endif
 
   // Initialize cell planes based on players initial state.
   cells_flattened_.resize(CELL_PLANE_COUNT * visible_2d_size_.ElementCount() * sizeof(float));
@@ -103,7 +108,7 @@ Board::Board(const Board& other, std::pmr::memory_resource* arena) :
   visible_2d_size_(other.visible_2d_size_), players_(other.players_),
   player_positions_(other.player_positions_), player_orientations_(other.player_orientations_),
   player_advantages_(other.player_advantages_),
-  player_actions_count_(other.player_actions_count_), player_actions_(other.player_actions_),
+  player_order_count_(other.player_order_count_), player_order_(other.player_order_),
   active_player_id_(other.active_player_id_), terminal_status_(other.terminal_status_),
   valid_action_ids_(other.valid_action_ids_.begin(), other.valid_action_ids_.end(), arena),
   cells_flattened_(arena), cells_(nullptr)
@@ -126,7 +131,7 @@ Board::Hash() const
   // Must be included, see cifre::State.
   hash += (active_player_id_ * mulp) ^ (hash >> 23);
 
-  const size_t nonactive_player_id = ((active_player_id_ == 0) ? 1 : 0);
+  const size_t nonactive_player_id = OpponentPlayerId();
 
   // Include an indication of active player being in a NSEW
   // orientation or a "diagonal" orientation. This corresponds to the
@@ -137,10 +142,9 @@ Board::Hash() const
   }
 
   // Include relative position and orientation of every player, except
-  // for the active player. The active player's 'player_positions_'
-  // and 'player_orientations_' are absolute, and relative values of
-  // [0,0] FRONT/FRONT-RIGHT are the same for every board state so no
-  // need to include them.
+  // for the active player. The active player's position and
+  // orientation are normalized consistently across every game board
+  // so no need to include active player.
   hash += MatrixCoordinateHash()(player_positions_[nonactive_player_id]) ^ (hash >> 23);
   hash += (size_t(player_orientations_[nonactive_player_id]) * mulp) ^ (hash >> 23);
 
@@ -148,11 +152,12 @@ Board::Hash() const
   hash += (size_t(player_advantages_[active_player_id_]) * mulp) ^ (hash >> 23);
   hash += (size_t(player_advantages_[nonactive_player_id]) * mulp) ^ (hash >> 23);
 
-  // 'player_actions_' are included so that AZ can differentiate
-  // outcomes based on what the "other" player did. See description in
-  // biplane_board.h.
-  if (player_actions_count_ > 0) {
-    hash += (player_actions_[0].second * mulp) ^ (hash >> 23);
+  // Where this board is in the turn order is important to
+  // differentiate because even if the board is otherwise the same,
+  // whose turn it is must be differentiated.
+  hash += (player_order_count_ * mulp) ^ (hash >> 23);
+  for (size_t idx = 0; idx < player_order_.size(); ++idx) {
+    hash += (player_order_[idx] * mulp) ^ (hash >> 23);
   }
 
   return hash ^ (hash << 37);
@@ -173,7 +178,7 @@ Board::Equal(const State* other) const
     return false;
   }
 
-  const size_t nonactive_player_id = ((active_player_id_ == 0) ? 1 : 0);
+  const size_t nonactive_player_id = OpponentPlayerId();
 
   if ((player_positions_[nonactive_player_id] != ob->player_positions_[nonactive_player_id]) ||
       (player_orientations_[nonactive_player_id] != ob->player_orientations_[nonactive_player_id])) {
@@ -185,9 +190,13 @@ Board::Equal(const State* other) const
     return false;
   }
 
-  if ((player_actions_count_ != ob->player_actions_count_) ||
-      (player_actions_[0] != ob->player_actions_[0])) {
+  if (player_order_count_ != ob->player_order_count_) {
     return false;
+  }
+  for (size_t idx = 0; idx < player_order_.size(); ++idx) {
+    if (player_order_[idx] != ob->player_order_[idx]) {
+      return false;
+    }
   }
 
   return true;
@@ -228,12 +237,6 @@ Board::CopyAndUpdate(uint64_t action_id, std::pmr::memory_resource* arena) const
 void
 Board::Update(uint64_t action_id)
 {
-  // The position of players on the board only changes once all
-  // players have selected an action and then all those actions are
-  // applied simultaneously.
-  player_actions_[player_actions_count_] = std::make_pair(active_player_id_, action_id);
-  player_actions_count_ += 1;
-
   // Unset the cells on the direction cell planes representing where
   // each opponent biplane is currently at relative to the active
   // player. This should result in all cells of the direction planes
@@ -251,10 +254,10 @@ Board::Update(uint64_t action_id)
 
   // Update the board for the new active player.
   //
-  // 1) convert non-active players to absolute coordinates, 2) if all
-  // players have selected an action then move all the players
-  // simultaneously, 3) determine the new active player, 4) convert
-  // non-active players to relative coordinates.
+  // 1) convert non-active players to absolute coordinates, 2)
+  // determine the new active player and update the player-order
+  // appropriately, 3) convert non-active players to relative
+  // coordinates.
   for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
     if (idx != active_player_id_) {
       RelativePositionToAbsolute(
@@ -263,42 +266,18 @@ Board::Update(uint64_t action_id)
     }
   }
 
-  if (player_actions_count_ == PLAYER_COUNT) {
-    const auto player_prev_positions = player_positions_;
-    const auto player_prev_orientations = player_orientations_;
+  ApplyActionToAbsolutePlayer(active_player_id_, action_id);
 
-    for (size_t idx = 0; idx < player_actions_count_; ++idx) {
-      const auto& pr = player_actions_[idx];
-      ApplyActionToAbsolutePlayer(pr.first, pr.second);
-    }
-
-#ifndef NDEBUG
-    LOG_DEBUG(*logger_, "-- Post Move --");
-    for (size_t idx = 0; idx < player_actions_count_; ++idx) {
-      const auto& pr = player_actions_[idx];
-      const size_t pidx = pr.first;
-      const uint64_t action_id = pr.second;
-      LOG_DEBUG(
-        *logger_,
-        players_[pidx]->Name() + " (p" + std::to_string(pidx) + "), " +
-        "moved " + ActionIdToString(action_id) + ", " +
-        "abs position [" + player_prev_positions[pidx].ToString() + "] " +
-        AbsoluteOrientationToShortString(player_prev_orientations[pidx]) + " -> " +
-        "[" + player_positions_[pidx].ToString() + "] " +
-        AbsoluteOrientationToShortString(player_orientations_[pidx]));
-    }
-#endif
-
-    // Board state changed so update terminal status using absolute
-    // positions.
-    UpdateTerminalStatus(player_prev_positions, player_prev_orientations);
-
-    player_actions_count_ = 0;
+  // Use player-order to get active player for this board. If order is
+  // depleted then start a new order with reversed player ordering.
+  assert(player_order_count_ < player_order_.size());
+  player_order_count_ += 1;
+  if (player_order_count_ == player_order_.size()) {
+    player_order_count_ = 0;
+    player_order_ = { player_order_[1], player_order_[0] };
   }
 
-  // For now we just make the next player the active player. Update
-  // the valid actions for the now-active player.
-  active_player_id_ = (active_player_id_ + 1) % players_.size();
+  active_player_id_ = player_order_[player_order_count_];
   UpdateValidActions();
 
   for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
@@ -308,6 +287,9 @@ Board::Update(uint64_t action_id)
         player_positions_[idx], player_orientations_[idx]);
     }
   }
+
+  // Set terminal status based on update board state.
+  UpdateTerminalStatus();
 
   // Set cell planes based on updated state.
   UpdateCellPlanes();
@@ -550,9 +532,7 @@ Board::UpdateValidActions()
 }
 
 void
-Board::UpdateTerminalStatus(
-  const cifre::array<MatrixCoordinate, PLAYER_COUNT>& player_prev_positions,
-  const cifre::array<AbsoluteOrientation, PLAYER_COUNT>& player_prev_orientations)
+Board::UpdateTerminalStatus()
 {
   // Check winning conditions and set 'terminal_status_'. Player
   // positions and orientations are assumed to be absolute

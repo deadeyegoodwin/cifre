@@ -117,7 +117,7 @@ AlphaZeroAlgo::NextActionId(const State& state, size_t max_game_sideturns_remain
   // search tree. Allow the copy to update itself in preparation for
   // the search.
   StateUniquePtr start_state = state.Copy(&nextactionid_arena_);
-  start_state->PrepareForAlgoNextActionId();
+  start_state->PrepareForAlgoNextActionId(settings_.training_);
 
   // Find, creating if necessary, the tree node that represents 'state'.
   auto node_itr = FindOrCreateNode(std::move(start_state));
