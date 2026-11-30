@@ -58,12 +58,14 @@ void
 AlphaZeroAlgo::GameStart()
 {
   game_action_samples_.clear();
+  filtered_game_action_samples_count_ = 0;
   statistics_.Reset();
 }
 
 void
 AlphaZeroAlgo::GameEnd(const State& terminal_state, const StateTerminalStatus& status,
-                   std::deque<AlphaZeroTrainingSamples::Sample>* samples)
+                       std::deque<AlphaZeroTrainingSamples::Sample>* samples,
+                       size_t* filtered_samples_count)
 {
   THROWIF(status.Kind() == cifre::StateTerminalStatus::TerminalKind::NON_TERMINAL,
           "game ended with NON-TERMINAL status");
@@ -91,7 +93,12 @@ AlphaZeroAlgo::GameEnd(const State& terminal_state, const StateTerminalStatus& s
     }
   }
 
+  if (filtered_samples_count != nullptr) {
+    *filtered_samples_count += filtered_game_action_samples_count_;
+  }
+
   game_action_samples_.clear();
+  filtered_game_action_samples_count_ = 0;
 }
 
 uint64_t
@@ -117,7 +124,7 @@ AlphaZeroAlgo::NextActionId(const State& state, size_t max_game_sideturns_remain
   // search tree. Allow the copy to update itself in preparation for
   // the search.
   StateUniquePtr start_state = state.Copy(&nextactionid_arena_);
-  start_state->PrepareForAlgoNextActionId(settings_.training_);
+  start_state->AlgorithmPrepareForNextActionId(settings_.training_);
 
   // Find, creating if necessary, the tree node that represents 'state'.
   auto node_itr = FindOrCreateNode(std::move(start_state));
@@ -183,15 +190,22 @@ AlphaZeroAlgo::NextActionId(const State& state, size_t max_game_sideturns_remain
   // If training, record the nodes for which alpha-zero makes an
   // action decision.
   if (settings_.training_) {
-    // Create a sample for the just-chosen action for 'node'. Anything
-    // needed from 'node' must be copied out of 'nextactionid_arena_'
-    // and into standard memory because 'node' does not persist beyond
-    // this call.
-    auto node_probs = node.ChildProbability();
-    assert((node_probs.size() * sizeof(float)) == node.NodeTritonResult()->PiByteSize());
-    game_action_samples_.emplace_back(
-      node.NodeState().Copy(std::pmr::new_delete_resource()),
-      node.NodeTritonResult(), std::move(node_probs), node.Value());
+    // Give the same a chance to filter which nodes/states should be
+    // collected as samples.
+    if (!node.NodeState().AlgorithmFilterTrainingSample()) {
+      filtered_game_action_samples_count_ += 1;
+    }
+    else {
+      // Create a sample for the just-chosen action for
+      // 'node'. Anything needed from 'node' must be copied out of
+      // 'nextactionid_arena_' and into standard memory because 'node'
+      // does not persist beyond this call.
+      auto node_probs = node.ChildProbability();
+      assert((node_probs.size() * sizeof(float)) == node.NodeTritonResult()->PiByteSize());
+      game_action_samples_.emplace_back(
+        node.NodeState().Copy(std::pmr::new_delete_resource()),
+        node.NodeTritonResult(), std::move(node_probs), node.Value());
+    }
   }
 
   nodes_.clear(); // Node and State destructors
@@ -848,6 +862,7 @@ AlphaZeroTrainingSamples::ToString() const
   std::stringstream sstr;
 
   sstr << "count: " << train_samples_.size() << '\n';
+  sstr << "filtered-out count: " << samples_filtered_count_ << '\n';
   sstr << "aggregate-kind: " << AggregateKindToString(aggregate_kind_) << '\n';
   sstr << "value-kind: " << ValueKindToString(value_kind_);
   return sstr.str();
@@ -855,8 +870,10 @@ AlphaZeroTrainingSamples::ToString() const
 
 void
 AlphaZeroTrainingSamples::AcquireAndAggregate(
-  std::deque<AlphaZeroTrainingSamples::Sample>&& samples)
+  std::deque<AlphaZeroTrainingSamples::Sample>&& samples, size_t filtered_sample_count)
 {
+  samples_filtered_count_ += filtered_sample_count;
+
   for (auto& sample : samples) {
     // Sample value is either game outcome value, predicted 'v' or
     // some combination.
@@ -993,6 +1010,7 @@ AlphaZeroTrainingSamples::Reset()
 {
   train_samples_.clear();
   train_samples_lookup_.clear();
+  samples_filtered_count_ = 0;
 }
 
 } // namespace cifre

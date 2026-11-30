@@ -309,11 +309,11 @@ public:
     const std::shared_ptr<Logger>& logger, AggregateKind aggregate_kind,
     ValueKind value_kind) :
     logger_(logger), aggregate_kind_(aggregate_kind),
-    value_kind_(value_kind) { }
+    value_kind_(value_kind), samples_filtered_count_(0) { }
 
   // Transfer ownership of a vector of 'samples' into 'this' set of
   // samples. The 'samples' are aggregated into any existing samples.
-  void AcquireAndAggregate(std::deque<Sample>&& samples);
+  void AcquireAndAggregate(std::deque<Sample>&& samples, size_t filtered_samples_count);
 
   // Write collected training data to 'dir'.
   void WriteTraining(const std::string& dir) const;
@@ -341,6 +341,7 @@ private:
     const State*, size_t,
     StateTritonRepresentationHash<128>, StateTritonRepresentationEqual> train_samples_lookup_;
   std::deque<Sample> train_samples_;
+  size_t samples_filtered_count_;
 };
 
 //
@@ -378,7 +379,7 @@ public:
   // collected AlphaZeroTrainingSamples::Samples are returned. Lastly,
   // 'this' alphazero object is reset.
   void GameEnd(const State& terminal_state, const StateTerminalStatus& status) override {
-    GameEnd(terminal_state, status, nullptr); }
+    GameEnd(terminal_state, status, nullptr, nullptr); }
 
   // Version of GameEnd that also collects training samples. If
   // 'samples' is non-nullptr, then the collected
@@ -386,7 +387,8 @@ public:
   // alphazero object is reset.
   void GameEnd(
     const State& terminal_state, const StateTerminalStatus& status,
-    std::deque<AlphaZeroTrainingSamples::Sample>* samples);
+    std::deque<AlphaZeroTrainingSamples::Sample>* samples,
+    size_t* filtered_samples_count);
 
   // See cifre::Algo. Any search that reaches max-sideturns will be
   // declared a DRAW at that point and will update the tree
@@ -442,6 +444,7 @@ private:
 
   // Nodes for which alphazero selected an action in the current game.
   std::deque<AlphaZeroTrainingSamples::Sample> game_action_samples_;
+  size_t filtered_game_action_samples_count_;
 
   // Statistics...
   AlphaZeroStatistics statistics_;

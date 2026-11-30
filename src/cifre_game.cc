@@ -93,6 +93,11 @@ public:
   std::deque<AlphaZeroTrainingSamples::Sample>&& AcquireTrainSamples() {
     return std::move(alphazero_train_samples_); }
 
+  // Return the number of alphazero training samples that were
+  // filtered.
+  size_t FilteredTrainSampleCount() const {
+    return alphazero_filtered_train_samples_count_; }
+
   // See common::TaskPool::Task
   bool Invoke() override;
 
@@ -105,6 +110,7 @@ private:
 
   AlphaZeroStatistics alphazero_statistics_;
   std::deque<AlphaZeroTrainingSamples::Sample> alphazero_train_samples_;
+  size_t alphazero_filtered_train_samples_count_;
   GameResult result_;
 };
 
@@ -127,6 +133,7 @@ PlayOneTask::Invoke()
 
     alphazero_statistics_.Reset();
     alphazero_train_samples_.clear();
+    alphazero_filtered_train_samples_count_ = 0;
     result_ = GameResult::ABORT;
 
     size_t game_sideturns_remaining = max_turns_per_game_ * players_.size();
@@ -188,7 +195,8 @@ PlayOneTask::Invoke()
       AlphaZeroAlgo* az = dynamic_cast<AlphaZeroAlgo*>(a.get());
       if (az != nullptr) {
         alphazero_statistics_ += az->Statistics();
-        az->GameEnd(*state, terminal_status, &alphazero_train_samples_);
+        az->GameEnd(*state, terminal_status, &alphazero_train_samples_,
+                    &alphazero_filtered_train_samples_count_);
       }
       else {
         a->GameEnd(*state, terminal_status);
@@ -880,7 +888,7 @@ Game::Play()
       // Aggregate the training samples.
       if (alphazero_train_samples_ != nullptr) {
         alphazero_train_samples_->AcquireAndAggregate(
-          std::move(ptask->AcquireTrainSamples()));
+          std::move(ptask->AcquireTrainSamples()), ptask->FilteredTrainSampleCount());
       }
 
       // Collect alphazero statistics

@@ -214,13 +214,20 @@ public:
   // Return the opponent player.
   Player* OpponentPlayer() const { return players_[OpponentPlayerId()]; }
 
-  // When not training, we want algorithm (like AZ) that is
-  // determining the next action to start from a state to not have any
-  // knowledge of the prior players' action selections for this turn.
-  void PrepareForAlgoNextActionId(bool training) override {
+  // When not training, we want algorithm that is determining the next
+  // action to start from a state that does not have any knowledge of
+  // the prior players' action selections for the turn. See
+  // description above.
+  void AlgorithmPrepareForNextActionId(bool training) override {
     if (!training) {
       player_order_count_ = 0; player_order_ = { active_player_id_, OpponentPlayerId() };
     }
+  }
+
+  // For training only want to sample states that represent the
+  // beginning of a turn. See description above.
+  bool AlgorithmFilterTrainingSample() const override {
+    return(player_order_count_ == 0);
   }
 
 private:
