@@ -268,21 +268,29 @@ Board::Update(uint64_t action_id)
 
   ApplyActionToAbsolutePlayer(active_player_id_, action_id);
 
-  // Use player-order to get active player for this board. If order is
-  // depleted then start a new order with reversed player ordering.
-  assert(player_order_count_ < player_order_.size());
-  player_order_count_ += 1;
-  if (player_order_count_ == player_order_.size()) {
-    player_order_count_ = 0;
-    player_order_ = { player_order_[1], player_order_[0] };
+  // If this board represents the state at the end of a turn, then
+  // update the terminal status.
+  if (player_order_count_ == (player_order_.size() - 1)) {
+    UpdateTerminalStatus();
+  }
+
+  // If the game is over then don't update the active player, leave it
+  // as the player that went last in the turn.
+  if (terminal_status_.Kind() == cifre::StateTerminalStatus::TerminalKind::NON_TERMINAL) {
+    // Use player-order to get active player for this new board.  If
+    // the board now represents the state at the start of a turn, then
+    // reverse the player ordering for this newly-started turn.
+    assert(player_order_count_ < player_order_.size());
+    player_order_count_ += 1;
+
+    if (player_order_count_ == player_order_.size()) {
+      player_order_count_ = 0;
+      player_order_ = { player_order_[1], player_order_[0] };
+    }
   }
 
   active_player_id_ = player_order_[player_order_count_];
   UpdateValidActions();
-
-  // Set terminal status based on update board state with absolute
-  // positions and orientations.
-  UpdateTerminalStatus();
 
   for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
     if (idx != active_player_id_) {
@@ -294,6 +302,20 @@ Board::Update(uint64_t action_id)
 
   // Set cell planes based on updated state.
   UpdateCellPlanes();
+
+  // FIXME, reset board at neutral state???
+  //
+  // If some player is now off the board then it is a draw.
+  for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
+    if (idx != active_player_id_) {
+      const MatrixCoordinate& rel_pos = player_positions_[idx];
+      if ((abs(rel_pos.Row()) > max_cell_distance_) || (abs(rel_pos.Column()) > max_cell_distance_)) {
+        terminal_status_ =
+          cifre::StateTerminalStatus(cifre::StateTerminalStatus::TerminalKind::DRAW);
+        return;
+      }
+    }
+  }
 
   LOG_DEBUG(*logger_, "==== Next Player Model Input ====\n" + CellsToString() + "\n========");
 }
