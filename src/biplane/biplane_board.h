@@ -120,12 +120,12 @@ BiplaneScenario StringToBiplaneScenario(const std::string& str);
 // following:
 //
 //   - in the board state, note the player order (for example, [ P0,
-//     P1 ]; or once we allow multiple planes per player, [ P0-plane0,
-//     P0-plane1, P1-plane0, P1-plane1 ]), and what position in that
+//     P1 ]; or once we allow multiple pieces per player, [ P0-piece0,
+//     P0-piece1, P1-piece0, P1-piece1 ]), and what position in that
 //     order the board is in. Once the turn has advanced to the end of
 //     the turn, a new order is used which switches the order of play
-//     for the next turn ([ P1, P0 ], or [ P1-plane0, P1-plane1,
-//     P0-plane0, P0-plane1 ]); thus each player will get equal time
+//     for the next turn ([ P1, P0 ], or [ P1-piece0, P1-piece1,
+//     P0-piece0, P0-piece1 ]); thus each player will get equal time
 //     being the "second" player with knowledge of the other player's
 //     action.
 //
@@ -283,7 +283,7 @@ private:
   // Logger for this board.
   std::shared_ptr<Logger> logger_;
 
-  // Maximum distance between biplanes, in grid cells, to stay engaged
+  // Maximum distance between pieces, in grid cells, to stay engaged
   // in the battle.
   const size_t max_cell_distance_;
 
@@ -295,7 +295,7 @@ private:
   cifre::array<cifre::Player*, PLAYER_COUNT> players_;
 
   // For each player the position and orientation of the player's
-  // plane. For the active player, position and orientation are actual
+  // piece. For the active player, position and orientation are actual
   // world values. For all other players position and orientation are
   // relative to the active player.
   cifre::array<MatrixCoordinate, PLAYER_COUNT> player_positions_;

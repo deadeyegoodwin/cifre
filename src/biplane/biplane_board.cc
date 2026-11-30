@@ -125,7 +125,7 @@ Board::Hash() const
   // FIXME, for more than PLAYER_COUNT == 2. Specifically how to
   // cannonically order the hashing. Perhaps need to base the ordering
   // on relative position to active player so that a board that
-  // differs only in the player ID or the relatively positioned planes
+  // differs only in the player ID or the relatively positioned pieces
   // hashes to the same value.
 
   // Must be included, see cifre::State.
@@ -238,10 +238,10 @@ void
 Board::Update(uint64_t action_id)
 {
   // Unset the cells on the direction cell planes representing where
-  // each opponent biplane is currently at relative to the active
-  // player. This should result in all cells of the direction planes
-  // being CELL_EMPTY. For performance we do it explicilty instead of
-  // just zeroing the entire array.
+  // each opponent piece is currently at relative to the active
+  // player. This should result in all cells of the direction cell
+  // planes being CELL_EMPTY. For performance we do it explicilty
+  // instead of just zeroing the entire array.
   for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
     if (idx != active_player_id_) {
       const MatrixCoordinate& pos = player_positions_[idx];
@@ -280,6 +280,10 @@ Board::Update(uint64_t action_id)
   active_player_id_ = player_order_[player_order_count_];
   UpdateValidActions();
 
+  // Set terminal status based on update board state with absolute
+  // positions and orientations.
+  UpdateTerminalStatus();
+
   for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
     if (idx != active_player_id_) {
       AbsolutePositionToRelative(
@@ -287,9 +291,6 @@ Board::Update(uint64_t action_id)
         player_positions_[idx], player_orientations_[idx]);
     }
   }
-
-  // Set terminal status based on update board state.
-  UpdateTerminalStatus();
 
   // Set cell planes based on updated state.
   UpdateCellPlanes();
@@ -465,11 +466,11 @@ Board::CellsToString() const
 {
   std::stringstream sstr;
 
-  // 'plane_id_chars' is the number of characters in a cell dedicated
-  // to showing plane IDs. So a value of 3 indicates 2 plane IDs plus
+  // 'piece_id_chars' is the number of characters in a cell dedicated
+  // to showing piece IDs. So a value of 3 indicates 2 piece IDs plus
   // comma (e.g. "1,8").
-  const size_t plane_id_chars = 3;
-  const size_t ch_width = (visible_2d_size_.ColumnCount() * (plane_id_chars + 3)) - 1;
+  const size_t piece_id_chars = 3;
+  const size_t ch_width = (visible_2d_size_.ColumnCount() * (piece_id_chars + 3)) - 1;
 
   sstr << " " << std::string(ch_width, '-');
   for (size_t y = visible_2d_size_.RowCount(); y > 0; --y) {
@@ -479,7 +480,7 @@ Board::CellsToString() const
 
       const MatrixCoordinate pos(y - 1, x);
 
-      // Collect the direction plane IDs for [y,x].
+      // Collect the direction piece IDs for [y,x].
       std::string cstr;
       for (size_t idx = 0; idx < CELL_PLANE_ORIENTATION_COUNT; ++idx) {
         const float v = CellValueAt(pos, idx);
@@ -492,10 +493,10 @@ Board::CellsToString() const
         }
       }
 
-      if (cstr.size() > plane_id_chars) {
-        cstr = std::string(plane_id_chars, '*');
-      } else if (cstr.size() < plane_id_chars) {
-        cstr += std::string(plane_id_chars - cstr.size(), ' ');
+      if (cstr.size() > piece_id_chars) {
+        cstr = std::string(piece_id_chars, '*');
+      } else if (cstr.size() < piece_id_chars) {
+        cstr += std::string(piece_id_chars - cstr.size(), ' ');
       }
 
       sstr << cstr;
@@ -536,11 +537,9 @@ Board::UpdateTerminalStatus()
 {
   // Check winning conditions and set 'terminal_status_'. Player
   // positions and orientations are assumed to be absolute
-  // ('player_positions_' and 'player_orientations_)' and
-  // 'player_prev_orientations' and 'player_prev_orientations' must
-  // also be absolute.
+  // ('player_positions_' and 'player_orientations_)'.
 
-  // FIXME
+  // FIXME for now if any player is off of the board then it is a draw
   for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
     if (idx != active_player_id_) {
       const MatrixCoordinate& rel_pos = player_positions_[idx] - player_positions_[active_player_id_];
@@ -552,128 +551,39 @@ Board::UpdateTerminalStatus()
     }
   }
 
-
-#if 0
   // Compare pairs of players...
-  for (size_t idx0 = 0; idx0 < (PLAYER_COUNT - 1); ++idx0) {
-    for (size_t idx1 = (idx0 + 1); idx1 < PLAYER_COUNT; ++idx1) {
-      // Determine relative distance from 'idx0' to 'idx1'.
-      MatrixCoordinate rpos1 = player_positions_[idx1];
-      AbsoluteOrientation rorient1 = player_orientations_[idx1];
+  for (size_t cidx = 0; cidx < PLAYER_COUNT; ++cidx) {
+    for (size_t ridx = 0; ridx < PLAYER_COUNT; ++ridx) {
+      if (cidx == ridx) { continue; }
+
+      // Determine 'ridx' position/orientation relative to 'cidx'.
+      MatrixCoordinate rpos = player_positions_[ridx];
+      AbsoluteOrientation rorient = player_orientations_[ridx];
       AbsolutePositionToRelative(
-        player_positions_[idx0], player_orientations_[idx0], rpos1, rorient1);
+        player_positions_[cidx], player_orientations_[cidx], rpos, rorient);
 
-      size_t diagonal_count, straight_count;
-      AbsoluteOrientation diagonal_dir, straight_dir;
-      DecomposeSteps(rpos1, diagonal_count, diagonal_dir, straight_count, straight_dir);
-
-      // If relative distance exceeds max distance then the planes are
-      // out-of-range and the game is over. Use the previous position
-      // of the planes to determine which player caused the planes to
-      // move out-of-range. That player is the loser.
-      if ((diagonal_count + straight_count) > max_cell_distance_) {
-        bool blame_idx0 = false, blame_idx1 = false;
-
-        // Use 'idx0' and then 'idx1' previous positions to see if
-        // either of those result in the planes being in range.
-        MatrixCoordinate rpos1_prev0 = player_positions_[idx1];
-        AbsoluteOrientation rorient1_prev0 = player_orientations_[idx1];
-        AbsolutePositionToRelative(
-          player_prev_positions[idx0], player_prev_orientations[idx0],
-          rpos1_prev0, rorient1_prev0);
-        DecomposeSteps(rpos1_prev0, diagonal_count, diagonal_dir, straight_count, straight_dir);
-        blame_idx1 = ((diagonal_count + straight_count) > max_cell_distance_);
-
-        MatrixCoordinate rpos0_prev1 = player_positions_[idx0];
-        AbsoluteOrientation rorient0_prev1 = player_orientations_[idx0];
-        AbsolutePositionToRelative(
-          player_prev_positions[idx1], player_prev_orientations[idx1],
-          rpos0_prev1, rorient0_prev1);
-        DecomposeSteps(rpos0_prev1, diagonal_count, diagonal_dir, straight_count, straight_dir);
-        blame_idx0 = ((diagonal_count + straight_count) > max_cell_distance_);
-
-        if (blame_idx0 && !blame_idx1) {
+      // If 'cidx' is normalized to NSEW and relative position from
+      // 'cidx' to 'ridx' is along positive "y", then 'ridx' is shot.
+      if (HasNSEWNormalization(player_orientations_[cidx])) {
+        if ((rpos.Row() >= 1) && (rpos.Column() == 0)) {
           terminal_status_ =
             cifre::StateTerminalStatus(
-              cifre::StateTerminalStatus::TerminalKind::WINNER, idx1);
+              cifre::StateTerminalStatus::TerminalKind::WINNER, cidx);
+          return;
         }
-        else if (blame_idx1 && !blame_idx0) {
-          terminal_status_ =
-            cifre::StateTerminalStatus(
-              cifre::StateTerminalStatus::TerminalKind::WINNER, idx0);
-        }
-        else {
-          // Both players are responsible for flying out of range, if
-          // one player has an advantage then the player they have the advantage on is the winner.
-          if ((player_advantages_[idx0] == idx1) && (player_advantages_[idx1] != idx0)) {
-            terminal_status_ =
-              cifre::StateTerminalStatus(
-                cifre::StateTerminalStatus::TerminalKind::WINNER, idx1);
-          }
-          else if ((player_advantages_[idx1] == idx0) && (player_advantages_[idx0] != idx1)) {
-            terminal_status_ =
-              cifre::StateTerminalStatus(
-                cifre::StateTerminalStatus::TerminalKind::WINNER, idx0);
-          }
-          else {
-            terminal_status_ =
-              cifre::StateTerminalStatus(cifre::StateTerminalStatus::TerminalKind::DRAW);
-          }
-        }
-
-        return;
       }
-    }
-  }
-
-  // Planes are still in playing area, check for hits.
-  cifre::array<size_t, PLAYER_COUNT> hits;
-  std::fill(hits.begin(), hits.end(), PLAYER_COUNT);
-
-  for (size_t idx0 = 0; idx0 < PLAYER_COUNT; ++idx0) {
-    for (size_t idx1 = 0; idx1 < PLAYER_COUNT; ++idx1) {
-      if (idx0 == idx1) {
-        continue;
-      }
-
-      MatrixCoordinate rpos = player_positions_[idx1];
-      AbsoluteOrientation rorient = player_orientations_[idx1];
-      AbsolutePositionToRelative(
-        player_positions_[idx0], player_orientations_[idx0], rpos, rorient);
-
-      size_t diagonal_count, straight_count;
-      AbsoluteOrientation diagonal_dir, straight_dir;
-      DecomposeSteps(rpos, diagonal_count, diagonal_dir, straight_count, straight_dir);
-
-      // Record if 'idx1' is getting hit by 'idx0'.
-      if ((diagonal_count == 0) && (straight_count != 0) && (straight_dir == AbsoluteOrientation::NORTH)) {
-        hits[idx0] = idx1;
-      }
-    }
-  }
-
-  // A single plane having a hit is a win for that plane, multiple
-  // planes having a hit is a draw.
-  size_t single_hitter = PLAYER_COUNT;
-  for (size_t hitter = 0; hitter < PLAYER_COUNT; ++hitter) {
-    if (hits[hitter] != PLAYER_COUNT) {
-      if ((single_hitter != PLAYER_COUNT) && (single_hitter != hitter)) {
+      // If 'cidx' is normalized to diagonal and relative position
+      // from 'cidx' to 'ridx' is along positive "x","y" diagonal,
+      // then 'ridx' is shot.
+      else if ((rpos.Row() >= 1) && (rpos.Row() == rpos.Column())) {
         terminal_status_ =
-          cifre::StateTerminalStatus(cifre::StateTerminalStatus::TerminalKind::DRAW);
+          cifre::StateTerminalStatus(
+            cifre::StateTerminalStatus::TerminalKind::WINNER, cidx);
         return;
       }
-
-      single_hitter = hitter;
     }
   }
 
-  if (single_hitter < PLAYER_COUNT) {
-    terminal_status_ =
-      cifre::StateTerminalStatus(
-        cifre::StateTerminalStatus::TerminalKind::WINNER, single_hitter);
-    return;
-  }
-#endif
   // Otherwise make sure the terminal status is NON_TERMINAL.
   THROWIF(
     terminal_status_.Kind() != cifre::StateTerminalStatus::TerminalKind::NON_TERMINAL,
@@ -684,7 +594,7 @@ void
 Board::UpdateCellPlanes()
 {
   // Set the cells representing the gameboard to show where each
-  // opponent biplane is relative to the active player.
+  // opponent piece is relative to the active player.
   for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
     if (idx != active_player_id_) {
       // Player may have flown off the board so need to check before
@@ -818,7 +728,7 @@ Board::InitializeScenario(BiplaneScenario scenario)
     }
     break;
 
-    // 1v1 planes starting in neutral position relative to each other.
+    // 1v1 pieces starting in neutral position relative to each other.
     case BiplaneScenario::EQUAL_1V1: {
       for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
         if (idx == active_player_id_) {

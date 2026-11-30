@@ -53,7 +53,7 @@ std::string ActionIdToString(uint64_t aid);
 uint64_t StringToActionId(const std::string& str);
 
 // Return the absolute position delta and new absolute orientation for
-// an entity facing 'orientation' and performing action 'aid'.
+// an piece facing 'orientation' and performing action 'aid'.
 void ActionIdToAbsoluteOutcome(
   const uint64_t aid, const AbsoluteOrientation orientation,
   MatrixCoordinate& position_delta, AbsoluteOrientation& new_orientation);

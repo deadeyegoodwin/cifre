@@ -82,7 +82,8 @@ Biplane::CustomGameOptions() const
   std::vector<cifre::GameOption> custom;
   custom = {
     {OPTION_GAME_SHAPE, "game-shape", GameOption::ArgInt,
-     "Maximum distance that planes can be separated and remain on the " + Name() + " board."},
+     "Maximum distance, in 3:2 grid steps, that pieces can be separated and remain on the " +
+     Name() + " board."},
     {OPTION_MAX_TURNS_PER_GAME, "max-turns-per-game", GameOption::ArgInt,
      "Maximum number of turns allowed per game. One turn consists of each "
      "player having a chance to move."},
