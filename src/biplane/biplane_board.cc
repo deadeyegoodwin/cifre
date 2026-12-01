@@ -245,9 +245,10 @@ Board::Update(uint64_t action_id)
   for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
     if (idx != active_player_id_) {
       const MatrixCoordinate& pos = player_positions_[idx];
-      assert((abs(pos.Row()) <= max_cell_distance_) && (abs(pos.Column()) <= max_cell_distance_));
-      SetCellValueAt(
-        CELL_EMPTY, pos + max_cell_distance_, size_t(player_orientations_[idx]));
+      if ((abs(pos.Row()) <= max_cell_distance_) && (abs(pos.Column()) <= max_cell_distance_)) {
+        SetCellValueAt(
+          CELL_EMPTY, pos + max_cell_distance_, size_t(player_orientations_[idx]));
+      }
     }
   }
   assert(ValidateCellPlanes(0, CELL_PLANE_ORIENTATION_COUNT, CELL_EMPTY));
@@ -302,20 +303,6 @@ Board::Update(uint64_t action_id)
 
   // Set cell planes based on updated state.
   UpdateCellPlanes();
-
-  // FIXME, reset board at neutral state???
-  //
-  // If some player is now off the board then it is a draw.
-  for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
-    if (idx != active_player_id_) {
-      const MatrixCoordinate& rel_pos = player_positions_[idx];
-      if ((abs(rel_pos.Row()) > max_cell_distance_) || (abs(rel_pos.Column()) > max_cell_distance_)) {
-        terminal_status_ =
-          cifre::StateTerminalStatus(cifre::StateTerminalStatus::TerminalKind::DRAW);
-        return;
-      }
-    }
-  }
 
   LOG_DEBUG(*logger_, "==== Next Player Model Input ====\n" + CellsToString() + "\n========");
 }
@@ -561,16 +548,23 @@ Board::UpdateTerminalStatus()
   // positions and orientations are assumed to be absolute
   // ('player_positions_' and 'player_orientations_)'.
 
-  // FIXME for now if any player is off of the board then it is a draw
+  // If any player is off the board, then players have "lost each
+  // other in the clouds", for now just start them again at a neutral
+  // position. FIXME this only makes sense when each player has a
+  // single piece.
+  bool lost_in_clouds = false;
   for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
     if (idx != active_player_id_) {
       const MatrixCoordinate& rel_pos = player_positions_[idx] - player_positions_[active_player_id_];
       if ((abs(rel_pos.Row()) > max_cell_distance_) || (abs(rel_pos.Column()) > max_cell_distance_)) {
-        terminal_status_ =
-          cifre::StateTerminalStatus(cifre::StateTerminalStatus::TerminalKind::DRAW);
-        return;
+        lost_in_clouds = true;
+        break;
       }
     }
+  }
+
+  if (lost_in_clouds) {
+    InitializeScenario(BiplaneScenario::EQUAL_1V1);
   }
 
   // Compare pairs of players...
