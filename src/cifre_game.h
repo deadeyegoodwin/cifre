@@ -182,12 +182,14 @@ public:
   virtual StateUniqueConstPtr CreateInitialState(
     const std::vector<Player*>& players, size_t starting_player_idx) const = 0;
 
-  // Create Player for the game. 'algo' must be nullptr for
-  // non-algorithmic players. Returns nullptr if the game does not
-  // support players of 'kind'.
-  virtual Player* CreatePlayer(
-    const Player::Kind kind, const size_t id, const std::string& name,
-    const std::shared_ptr<Algo>& algo) const = 0;
+  // Create all players for the game. 'algo' must be nullptr for
+  // non-algorithmic players. Returns nullptr for a player if the game
+  // does not support.
+  virtual std::vector<Player*> CreatePlayers(
+    size_t player_count,
+    const std::vector<Player::Kind>& kinds, const std::vector<size_t>& ids,
+    const std::vector<std::string>& names,
+    const std::vector<std::shared_ptr<Algo>>& algos) const = 0;
 
   // Built-in command-line options. Specific games should start their
   // options with Game::FirstCustomOptionId.
@@ -265,9 +267,10 @@ private:
   // Parse command-line arguments.
   void Parse(int argc, char **argv);
 
-  // Return player created from settings.
-  Player* CreatePlayerInternal(
-    const PlayerSettings& player_settings, const std::shared_ptr<Algo>& algo) const;
+  // Return all players created from settings.
+  std::vector<std::unique_ptr<Player>> CreatePlayersInternal(
+    const size_t player_count, const std::vector<PlayerSettings>& player_settings,
+    const std::vector<std::shared_ptr<Algo>>& player_algos) const;
 
   // Has this game be initialized by a call to Initialize()?
   bool initialized_;

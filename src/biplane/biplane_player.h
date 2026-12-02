@@ -71,7 +71,7 @@ public:
   HumanPlayer(const std::shared_ptr<Logger>& logger,
               size_t id, const std::string& name,
               const std::shared_ptr<cifre::Algo>& algo,
-              TurnManager* turn_manager) :
+              const std::shared_ptr<TurnManager>& turn_manager) :
     cifre::HumanPlayer(logger, id, name, algo), turn_manager_(turn_manager) {
     turn_manager_->RegisterPlayer(
       this, [this](const Board& b, size_t m) { return this->NextActionInternal(b, m); });
@@ -83,7 +83,7 @@ public:
 private:
   Action NextActionInternal(const Board& board, size_t max_game_sideturns_remaining) const;
   std::string Usage() const;
-  mutable TurnManager* turn_manager_;
+  mutable std::shared_ptr<TurnManager> turn_manager_;
 };
 
 //
@@ -96,7 +96,7 @@ public:
   // Create 'name'd algorithmic player.
   AlgoPlayer(const std::shared_ptr<Logger>& logger,
              size_t id, const std::string& name, const std::shared_ptr<cifre::Algo>& algo,
-             TurnManager* turn_manager) :
+             const std::shared_ptr<TurnManager>& turn_manager) :
     cifre::AlgoPlayer(logger, id, name, algo), turn_manager_(turn_manager) {
     turn_manager_->RegisterPlayer(
       this, [this](const Board& b, size_t m) { return this->NextActionInternal(b, m); });
@@ -108,7 +108,7 @@ public:
 private:
   Action NextActionInternal(const Board& board, size_t max_game_sideturns_remaining) const;
   std::string Usage() const;
-  mutable TurnManager* turn_manager_;
+  mutable std::shared_ptr<TurnManager> turn_manager_;
 };
 
 }} // namespace cifre::biplane

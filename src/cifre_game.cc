@@ -833,9 +833,8 @@ Game::Play()
 
       // Create players. The players are collected in a vector and each
       // player's position in the vector is the players ID.
-      std::vector<std::unique_ptr<Player>> players;
-      players.emplace_back(CreatePlayerInternal(player_settings_[0], player1_algo));
-      players.emplace_back(CreatePlayerInternal(player_settings_[1], player2_algo));
+      std::vector<std::unique_ptr<Player>> players =
+        CreatePlayersInternal(player_count, player_settings_, { player1_algo, player2_algo});
 
       // Initial state for all games.
       StateUniqueConstPtr istate(
@@ -1004,16 +1003,35 @@ Game::Play()
   }
 }
 
-Player*
-Game::CreatePlayerInternal(
-  const PlayerSettings& player_settings, const std::shared_ptr<Algo>& algo) const
+std::vector<std::unique_ptr<Player>>
+Game::CreatePlayersInternal(
+  const size_t player_count, const std::vector<PlayerSettings>& player_settings,
+  const std::vector<std::shared_ptr<Algo>>& player_algos) const
 {
-  Player::Kind player_kind = PlayerSettings::KindToPlayerKind(player_settings.kind_);
-  Player* p = CreatePlayer(player_kind, player_settings.id_, player_settings.name_, algo);
-  GameCheckTrueMsg(p != nullptr,
-                   "'" + PlayerSettings::KindToString(player_settings.kind_) +
-                   "' player not supported by game '" + Name() + "'");
-  return p;
+  assert(player_count == player_algos.size());
+
+  std::vector<Player::Kind> player_kinds;
+  std::vector<size_t> player_ids;
+  std::vector<std::string> player_names;
+  for (size_t pid = 0; pid < player_count; ++pid) {
+    player_kinds.push_back(PlayerSettings::KindToPlayerKind(player_settings[pid].kind_));
+    player_ids.push_back(player_settings[pid].id_);
+    player_names.push_back(player_settings[pid].name_);
+  }
+
+  std::vector<Player*> players =
+    CreatePlayers(player_count, player_kinds, player_ids, player_names, player_algos);
+  assert(player_count == players.size());
+
+  std::vector<std::unique_ptr<Player>> uplayers;
+  for (size_t pid = 0; pid < player_count; ++pid) {
+    GameCheckTrueMsg(players[pid] != nullptr,
+                     "'" + PlayerSettings::KindToString(player_settings[pid].kind_) +
+                     "' player not supported by game '" + Name() + "'");
+    uplayers.emplace_back(players[pid]);
+  }
+
+  return uplayers;
 }
 
 } // namespace cifre

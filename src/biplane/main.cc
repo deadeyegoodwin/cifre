@@ -46,9 +46,11 @@ public:
     bool training, bool az_vs_az) const override;
 
   // See cifre::Game
-  Player* CreatePlayer(
-    const Player::Kind kind, const size_t id, const std::string& name,
-    const std::shared_ptr<cifre::Algo>& algo) const override;
+  std::vector<Player*> CreatePlayers(
+    size_t player_count,
+    const std::vector<Player::Kind>& kinds, const std::vector<size_t>& ids,
+    const std::vector<std::string>& names,
+    const std::vector<std::shared_ptr<Algo>>& algos) const override;
 
   // See cifre::Game
   StateUniqueConstPtr CreateInitialState(
@@ -62,12 +64,10 @@ private:
   cifre::MatrixSize game_shape_;
   size_t game_max_distance_;
   BiplaneScenario scenario_;
-  TurnManager turn_manager_;
 };
 
 Biplane::Biplane() :
-  cifre::Game(), game_max_distance_(DEFAULT_MAX_DISTANCE), scenario_(BiplaneScenario::RANDOM),
-  turn_manager_(logger_, train_)
+  cifre::Game(), game_max_distance_(DEFAULT_MAX_DISTANCE), scenario_(BiplaneScenario::RANDOM)
 {
   cifre::GameOption::OptionId custom_id = cifre::Game::FirstCustomOptionId;
   OPTION_GAME_SHAPE = custom_id++;
@@ -162,22 +162,40 @@ Biplane::DefaultAlphaZeroSettings(bool training, bool az_vs_az) const
   return settings;
 }
 
-cifre::Player*
-Biplane::CreatePlayer(
-  const Player::Kind kind, const size_t id, const std::string& name,
-  const std::shared_ptr<cifre::Algo>& algo) const
+std::vector<Player*>
+Biplane::CreatePlayers(
+  size_t player_count,
+  const std::vector<Player::Kind>& kinds, const std::vector<size_t>& ids,
+  const std::vector<std::string>& names,
+  const std::vector<std::shared_ptr<Algo>>& algos) const
 {
-  switch (kind) {
-  case Player::Kind::UNKNOWN:
-    break;
-  case Player::Kind::HUMAN:
-    return new HumanPlayer(logger_, id, name, algo, const_cast<TurnManager*>(&turn_manager_));
-  case Player::Kind::ALGO:
-    assert(algo != nullptr);
-    return new AlgoPlayer(logger_, id, name, algo, const_cast<TurnManager*>(&turn_manager_));
+  assert(player_count == kinds.size());
+  assert(player_count == ids.size());
+  assert(player_count == names.size());
+  assert(player_count == algos.size());
+
+  // Create the manager that is shared across all players.
+  auto tm = std::make_shared<TurnManager>(logger_, train_);
+
+  std::vector<cifre::Player*> players;
+  for (size_t pid = 0; pid < player_count; ++pid) {
+    switch (kinds[pid]) {
+    case Player::Kind::UNKNOWN:
+      players.push_back(nullptr);
+      break;
+    case Player::Kind::HUMAN:
+      players.push_back(
+        new HumanPlayer(logger_, ids[pid], names[pid], algos[pid], tm));
+      break;
+    case Player::Kind::ALGO:
+      assert(algos[pid] != nullptr);
+      players.push_back(
+        new AlgoPlayer(logger_, ids[pid], names[pid], algos[pid], tm));
+      break;
+    }
   }
 
-  return nullptr;
+  return players;
 }
 
 StateUniqueConstPtr
