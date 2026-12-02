@@ -256,6 +256,11 @@ protected:
   // class to values appropriate for the game.
   size_t max_turns_per_game_;
 
+  // Is game self-playing to collect training samples? If so what is
+  // the directory where the training samples should be written.
+  bool train_;
+  std::string train_dir_;
+
 private:
   // Parse command-line arguments.
   void Parse(int argc, char **argv);
@@ -277,9 +282,6 @@ private:
   size_t game_count_;
   size_t starting_player_idx_;
   std::string report_filename_;
-
-  bool train_;
-  std::string train_dir_;
 
   // Ordered player settings so that player_settings_[0] is the
   // settings for "player 1" which is player ID 0, etc. These settings

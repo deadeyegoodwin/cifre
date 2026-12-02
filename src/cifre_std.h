@@ -3,8 +3,7 @@
 
 #include <array>
 #include <cassert>
-
-namespace cifre {
+#include <tuple>
 
 //
 // Lightly customized versions of some std containers (array) that
@@ -18,6 +17,8 @@ namespace cifre {
 //
 #ifndef NDEBUG
 
+namespace cifre {
+
 template <typename T, std::size_t N>
 struct array : std::array<T, N> {
   constexpr T& operator[](std::size_t n) {
@@ -30,11 +31,28 @@ struct array : std::array<T, N> {
  }
 };
 
+} // namespace cifre
+
+// Enable std::tuple_size_v and structured bindings
+namespace std {
+
+template <typename T, size_t N>
+struct tuple_size<cifre::array<T, N>> : integral_constant<size_t, N> {};
+
+template <size_t I, typename T, size_t N>
+struct tuple_element<I, cifre::array<T, N>> {
+  using type = T;
+};
+
+} // std
+
 #else  // !NDEBUG
+
+namespace cifre {
 
 template <typename T, std::size_t N>
 using array = std::array<T, N>;
 
-#endif
-
 } // namespace cifre
+
+#endif

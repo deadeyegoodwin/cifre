@@ -62,10 +62,12 @@ private:
   cifre::MatrixSize game_shape_;
   size_t game_max_distance_;
   BiplaneScenario scenario_;
+  TurnManager turn_manager_;
 };
 
-Biplane::Biplane()
-  : cifre::Game(), game_max_distance_(DEFAULT_MAX_DISTANCE), scenario_(BiplaneScenario::RANDOM)
+Biplane::Biplane() :
+  cifre::Game(), game_max_distance_(DEFAULT_MAX_DISTANCE), scenario_(BiplaneScenario::RANDOM),
+  turn_manager_(logger_, train_)
 {
   cifre::GameOption::OptionId custom_id = cifre::Game::FirstCustomOptionId;
   OPTION_GAME_SHAPE = custom_id++;
@@ -169,10 +171,10 @@ Biplane::CreatePlayer(
   case Player::Kind::UNKNOWN:
     break;
   case Player::Kind::HUMAN:
-    return new HumanPlayer(logger_, id, name, algo);
+    return new HumanPlayer(logger_, id, name, algo, const_cast<TurnManager*>(&turn_manager_));
   case Player::Kind::ALGO:
     assert(algo != nullptr);
-    return new cifre::AlgoPlayer(logger_, id, name, algo);
+    return new AlgoPlayer(logger_, id, name, algo, const_cast<TurnManager*>(&turn_manager_));
   }
 
   return nullptr;

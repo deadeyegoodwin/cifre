@@ -112,9 +112,9 @@ public:
   Kind PlayerKind() const override { return Kind::ALGO; }
 
   // See Player::NextAction().
-  Action NextAction(const State& state, size_t max_game_sideturns_remaining) const override;
+  virtual Action NextAction(const State& state, size_t max_game_sideturns_remaining) const override;
 
-private:
+protected:
   std::shared_ptr<cifre::Algo> algo_;
 };
 

@@ -65,6 +65,10 @@ std::string BiplaneScenarioToString(BiplaneScenario scenario);
 // BIPLANE_SCENARIO_UNKNOWN if 'str' does not name a known scenario.
 BiplaneScenario StringToBiplaneScenario(const std::string& str);
 
+// Type holding information about order of play for player pieces for
+// a turn. FIXME, array needs to include both player ID and piece ID
+// once multiple-pieces per player is supported.
+using TurnOrder = cifre::array<size_t, PLAYER_COUNT>;
 
 //
 // Board
@@ -214,20 +218,18 @@ public:
   // Return the opponent player.
   Player* OpponentPlayer() const { return players_[OpponentPlayerId()]; }
 
-  // When not training, we want algorithm that is determining the next
-  // action to start from a state that does not have any knowledge of
-  // the prior players' action selections for the turn. See
-  // description above.
-  void AlgorithmPrepareForNextActionId(bool training) override {
-    if (!training) {
-      player_order_count_ = 0; player_order_ = { active_player_id_, OpponentPlayerId() };
-    }
-  }
+  // Return true if this board represents the start of a turn.
+  bool IsStartOfTurn() const { return(player_order_count_ == 0); }
+
+  // Player order for the turn, and position in that order for this
+  // board.
+  size_t PlayerOrderCount() const { return player_order_count_; }
+  const TurnOrder& PlayerOrder() const { return player_order_; }
 
   // For training only want to sample states that represent the
   // beginning of a turn. See description above.
   bool AlgorithmFilterTrainingSample() const override {
-    return(player_order_count_ == 0);
+    return IsStartOfTurn();
   }
 
 private:
@@ -314,10 +316,9 @@ private:
 
   // The order of players during this turn, and the index into that
   // order indicating which player is active for the current
-  // board. FIXME, array needs to include both player ID and piece ID
-  // once multiple-pieces per player is supported.
+  // board.
   size_t player_order_count_;
-  cifre::array<size_t, PLAYER_COUNT> player_order_;
+  TurnOrder player_order_;
 
   // ID of the currently active player.
   size_t active_player_id_;

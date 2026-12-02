@@ -20,6 +20,9 @@ public:
     ACTIONID };
 
 public:
+  // Default constructor creates INVALID action.
+  Action() : kind_(ActionKind::INVALID), action_id_(0) { }
+
   // Create action that doesn't require an action identifier.
   Action(ActionKind kind) : kind_(kind), action_id_(0) {
     THROWIF(RequiresActionId(), "action " + ToString() + " requires action-id");

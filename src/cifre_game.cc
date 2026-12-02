@@ -309,8 +309,8 @@ Game::Usage() const
 // Game
 //
 Game::Game() :
-  initialized_(false), parallel_(8), cache_size_(64),
-  game_count_(1), starting_player_idx_(0), train_(false)
+  train_(false), initialized_(false), parallel_(8), cache_size_(64),
+  game_count_(1), starting_player_idx_(0)
 {
   game_options_ = {
     {BuiltInOptionId::OPTION_HELP, "help", GameOption::ArgNone, "Print usage"},
