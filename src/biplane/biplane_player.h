@@ -28,7 +28,7 @@ class TurnManager {
 public:
   TurnManager(const std::shared_ptr<Logger>& logger, bool train) :
     logger_(logger), train_(train), players_registered_count_(0),
-    turn_order_count_(std::tuple_size_v<TurnOrder>) {
+    turn_(0), turn_order_index_(std::tuple_size_v<TurnOrder>) {
     players_.fill(nullptr);
     player_next_action_internal_.fill(nullptr);
   }
@@ -55,7 +55,8 @@ private:
   // this array is the player ID.
   cifre::array<NextActionFn, PLAYER_COUNT> player_next_action_internal_;
 
-  size_t turn_order_count_;
+  size_t turn_;
+  size_t turn_order_index_;
   TurnOrder turn_order_;
   cifre::array<Action, std::tuple_size_v<TurnOrder>> turn_order_action_;
 };

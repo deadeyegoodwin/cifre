@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <string>
 #include <iostream>
 #include <sstream>
@@ -43,6 +44,7 @@ TurnManager::NextAction(
 
   // If training then just return the player's next action.
   if (train_) {
+    LOG_GAME(*logger_, board.ToString());
     return player_next_action_internal_[player.Id()](board, max_game_sideturns_remaining);
   }
 
@@ -50,26 +52,42 @@ TurnManager::NextAction(
   // should have no turns left to execute and we need to get the new
   // turn order.
   if (board.IsStartOfTurn()) {
-    assert(turn_order_count_ == turn_order_.size());
-    turn_order_count_ = 0;
+    assert(turn_order_index_ == turn_order_.size());
+    turn_ += 1;
+    turn_order_index_ = 0;
     turn_order_ = board.PlayerOrder();
 
     // For the new turn order, using 'board' as the state, get the
     // action that each player wants to perform.
+    assert(board.PlayerOrderIndex() == 0);
     for (size_t idx = 0; idx < turn_order_.size(); ++idx) {
-      cifre::Player* p = players_[turn_order_[idx]];
+      const size_t pid = turn_order_[idx];
+      assert(pid == players_[pid]->Id());
+
+      // FIXME make a copy of 'board' and update so that it is
+      // relative to player 'pid'. That puts the board in state
+      // relative to 'pid' (and in future the appropriate piece). And
+      // sets the board board player-order state so that it is the
+      // start of a turn with 'pid' as the active player.
+      StateUniquePtr scopy = board.Copy(std::pmr::new_delete_resource());
+      Board& bcopy = dynamic_cast<Board&>(*scopy);
+      bcopy.SetToPlayerOrder(idx);
+
+      LOG_GAME(*logger_, std::format("\nTurn: {}", turn_));
+      LOG_GAME(*logger_, bcopy.ToString());
+
       turn_order_action_[idx] =
-        player_next_action_internal_[p->Id()](board, max_game_sideturns_remaining);
+        player_next_action_internal_[pid](bcopy, max_game_sideturns_remaining);
     }
   }
 
-  assert(turn_order_count_ < turn_order_.size());
+  assert(turn_order_index_ < turn_order_.size());
 
   // Make sure that the current turn order player is what we expect,
   // and return the action associated with that player. FIXME for
   // multiple pieces?
-  assert(player.Id() == turn_order_[turn_order_count_]);
-  return turn_order_action_[turn_order_count_++];
+  assert(player.Id() == turn_order_[turn_order_index_]);
+  return turn_order_action_[turn_order_index_++];
 }
 
 //
@@ -92,7 +110,6 @@ Action
 HumanPlayer::NextAction(const cifre::State& state, size_t max_game_sideturns_remaining) const
 {
   const Board& board = dynamic_cast<const Board&>(state);
-  LOG_GAME(*logger_, board.ToString());
   return turn_manager_->NextAction(*this, board, max_game_sideturns_remaining);
 }
 
@@ -158,7 +175,6 @@ Action
 AlgoPlayer::NextAction(const cifre::State& state, size_t max_game_sideturns_remaining) const
 {
   const Board& board = dynamic_cast<const Board&>(state);
-  LOG_GAME(*logger_, board.ToString());
   return turn_manager_->NextAction(*this, board, max_game_sideturns_remaining);
 }
 

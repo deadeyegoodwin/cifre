@@ -51,7 +51,7 @@ Board::Board(
   // A new board always starts with the move order in the turn being
   // active-player (which is set to starting-player above) followed by
   // other player.
-  player_order_count_ = 0;
+  player_order_index_ = 0;
   player_order_ = { active_player_id_, OpponentPlayerId() };
 
   // Set players initial absolute positions, orientations, etc. based
@@ -73,13 +73,7 @@ Board::Board(
           "scenario initial state is a game ending position");
 
   // Convert non-active players to relative...
-  for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
-    if (idx != active_player_id_) {
-      AbsolutePositionToRelative(
-        player_positions_[active_player_id_], player_orientations_[active_player_id_],
-        player_positions_[idx], player_orientations_[idx]);
-    }
-  }
+  BoardToRelative();
 
   // Initialize cell planes based on players initial state.
   cells_flattened_.resize(CELL_PLANE_COUNT * visible_2d_size_.ElementCount() * sizeof(float));
@@ -108,7 +102,7 @@ Board::Board(const Board& other, std::pmr::memory_resource* arena) :
   visible_2d_size_(other.visible_2d_size_), players_(other.players_),
   player_positions_(other.player_positions_), player_orientations_(other.player_orientations_),
   player_advantages_(other.player_advantages_),
-  player_order_count_(other.player_order_count_), player_order_(other.player_order_),
+  player_order_index_(other.player_order_index_), player_order_(other.player_order_),
   active_player_id_(other.active_player_id_), terminal_status_(other.terminal_status_),
   valid_action_ids_(other.valid_action_ids_.begin(), other.valid_action_ids_.end(), arena),
   cells_flattened_(arena), cells_(nullptr)
@@ -155,7 +149,7 @@ Board::Hash() const
   // Where this board is in the turn order is important to
   // differentiate because even if the board is otherwise the same,
   // whose turn it is must be differentiated.
-  hash += (player_order_count_ * mulp) ^ (hash >> 23);
+  hash += (player_order_index_ * mulp) ^ (hash >> 23);
   for (size_t idx = 0; idx < player_order_.size(); ++idx) {
     hash += (player_order_[idx] * mulp) ^ (hash >> 23);
   }
@@ -190,7 +184,7 @@ Board::Equal(const State* other) const
     return false;
   }
 
-  if (player_order_count_ != ob->player_order_count_) {
+  if (player_order_index_ != ob->player_order_index_) {
     return false;
   }
   for (size_t idx = 0; idx < player_order_.size(); ++idx) {
@@ -237,21 +231,7 @@ Board::CopyAndUpdate(uint64_t action_id, std::pmr::memory_resource* arena) const
 void
 Board::Update(uint64_t action_id)
 {
-  // Unset the cells on the direction cell planes representing where
-  // each opponent piece is currently at relative to the active
-  // player. This should result in all cells of the direction cell
-  // planes being CELL_EMPTY. For performance we do it explicilty
-  // instead of just zeroing the entire array.
-  for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
-    if (idx != active_player_id_) {
-      const MatrixCoordinate& pos = player_positions_[idx];
-      if ((abs(pos.Row()) <= max_cell_distance_) && (abs(pos.Column()) <= max_cell_distance_)) {
-        SetCellValueAt(
-          CELL_EMPTY, pos + max_cell_distance_, size_t(player_orientations_[idx]));
-      }
-    }
-  }
-  assert(ValidateCellPlanes(0, CELL_PLANE_ORIENTATION_COUNT, CELL_EMPTY));
+  UnsetOrientationCellPlanes();
 
   // Update the board for the new active player.
   //
@@ -259,19 +239,12 @@ Board::Update(uint64_t action_id)
   // determine the new active player and update the player-order
   // appropriately, 3) convert non-active players to relative
   // coordinates.
-  for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
-    if (idx != active_player_id_) {
-      RelativePositionToAbsolute(
-        player_positions_[active_player_id_], player_orientations_[active_player_id_],
-        player_positions_[idx], player_orientations_[idx]);
-    }
-  }
-
+  BoardToAbsolute();
   ApplyActionToAbsolutePlayer(active_player_id_, action_id);
 
   // If this board represents the state at the end of a turn, then
   // update the terminal status.
-  if (player_order_count_ == (player_order_.size() - 1)) {
+  if (player_order_index_ == (player_order_.size() - 1)) {
     UpdateTerminalStatus();
   }
 
@@ -281,25 +254,19 @@ Board::Update(uint64_t action_id)
     // Use player-order to get active player for this new board.  If
     // the board now represents the state at the start of a turn, then
     // reverse the player ordering for this newly-started turn.
-    assert(player_order_count_ < player_order_.size());
-    player_order_count_ += 1;
+    assert(player_order_index_ < player_order_.size());
+    player_order_index_ += 1;
 
-    if (player_order_count_ == player_order_.size()) {
-      player_order_count_ = 0;
+    if (player_order_index_ == player_order_.size()) {
+      player_order_index_ = 0;
       player_order_ = { player_order_[1], player_order_[0] };
     }
   }
 
-  active_player_id_ = player_order_[player_order_count_];
+  active_player_id_ = player_order_[player_order_index_];
   UpdateValidActions();
 
-  for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
-    if (idx != active_player_id_) {
-      AbsolutePositionToRelative(
-        player_positions_[active_player_id_], player_orientations_[active_player_id_],
-        player_positions_[idx], player_orientations_[idx]);
-    }
-  }
+  BoardToRelative();
 
   // Set cell planes based on updated state.
   UpdateCellPlanes();
@@ -656,6 +623,82 @@ Board::ApplyActionToAbsolutePlayer(const size_t player_id, const uint64_t action
 
   player_positions_[player_id] += position_delta;
   player_orientations_[player_id] = new_orientation;
+}
+
+void
+Board::SetToPlayerOrder(size_t order_index)
+{
+  UnsetOrientationCellPlanes();
+
+  // Set all players to absolute, then reorder the player order so
+  // that 'order_index' becomes the turn-starting order.
+  BoardToAbsolute();
+
+  // FIXME for now it is enough to just set the active player based on
+  // 'order_index', once we have multiple pieces will be more
+  // complicated.
+  assert(order_index < player_order_.size());
+  if (player_order_[order_index] == active_player_id_) {
+    player_order_index_ = 0;
+    player_order_ = { active_player_id_, OpponentPlayerId() };
+  }
+  else {
+    player_order_index_ = 0;
+    player_order_ = { OpponentPlayerId(), active_player_id_ };
+  }
+
+  active_player_id_ = player_order_[player_order_index_];
+  UpdateValidActions();
+
+  BoardToRelative();
+
+  // Set cell planes based on updated state.
+  UpdateCellPlanes();
+}
+
+void
+Board::UnsetOrientationCellPlanes()
+{
+  // Unset the cells on the direction cell planes representing where
+  // each opponent piece is currently at relative to the active
+  // player. This should result in all cells of the direction cell
+  // planes being CELL_EMPTY. For performance we do it explicilty
+  // instead of just zeroing the entire array.
+  for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
+    if (idx != active_player_id_) {
+      const MatrixCoordinate& pos = player_positions_[idx];
+      if ((abs(pos.Row()) <= max_cell_distance_) && (abs(pos.Column()) <= max_cell_distance_)) {
+        SetCellValueAt(
+          CELL_EMPTY, pos + max_cell_distance_, size_t(player_orientations_[idx]));
+      }
+    }
+  }
+  assert(ValidateCellPlanes(0, CELL_PLANE_ORIENTATION_COUNT, CELL_EMPTY));
+}
+
+void
+Board::BoardToAbsolute()
+{
+  // Convert relative positions and orientations to absolute.
+  for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
+    if (idx != active_player_id_) {
+      RelativePositionToAbsolute(
+        player_positions_[active_player_id_], player_orientations_[active_player_id_],
+        player_positions_[idx], player_orientations_[idx]);
+    }
+  }
+}
+
+void
+Board::BoardToRelative()
+{
+  for (size_t idx = 0; idx < PLAYER_COUNT; ++idx) {
+    if (idx != active_player_id_) {
+      AbsolutePositionToRelative(
+        player_positions_[active_player_id_], player_orientations_[active_player_id_],
+        player_positions_[idx], player_orientations_[idx]);
+    }
+  }
 }
 
 void

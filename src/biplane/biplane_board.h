@@ -201,6 +201,12 @@ public:
   // See cifre::State.
   std::string ToString() const override;
 
+  // For training only want to sample states that represent the
+  // beginning of a turn. See description above.
+  bool AlgorithmFilterTrainingSample() const override {
+    return IsStartOfTurn();
+  }
+
   // Return the player ID that represents "no player". By convention
   // this ID is equal to the number of players in the game.
   size_t NoPlayerId() const { return players_.size(); }
@@ -219,18 +225,18 @@ public:
   Player* OpponentPlayer() const { return players_[OpponentPlayerId()]; }
 
   // Return true if this board represents the start of a turn.
-  bool IsStartOfTurn() const { return(player_order_count_ == 0); }
+  bool IsStartOfTurn() const { return(player_order_index_ == 0); }
 
   // Player order for the turn, and position in that order for this
   // board.
-  size_t PlayerOrderCount() const { return player_order_count_; }
+  size_t PlayerOrderIndex() const { return player_order_index_; }
   const TurnOrder& PlayerOrder() const { return player_order_; }
 
-  // For training only want to sample states that represent the
-  // beginning of a turn. See description above.
-  bool AlgorithmFilterTrainingSample() const override {
-    return IsStartOfTurn();
-  }
+  // Modify the player order so that 'order_index' becomes the start
+  // of a turn, set the board to be at the start of the turn, and
+  // update the board and order appropriately so that it reflects the
+  // new player order, active player, etc.
+  void SetToPlayerOrder(size_t order_index);
 
 private:
   // Don't allow default copy constructor or assignment to force the
@@ -272,12 +278,15 @@ private:
   void UpdateValidActions();
   void UpdateTerminalStatus();
 
+  void ApplyActionToAbsolutePlayer(const size_t player_id, const uint64_t action_id);
+  void BoardToAbsolute();
+  void BoardToRelative();
+
+  void UnsetOrientationCellPlanes();
   void FillCellPlane(const size_t pidx, const float v);
   bool ValidateCellPlanes(const size_t sidx, const size_t eidx, const float v) const;
   bool ValidateCellPlane(const size_t pidx, const float v) const;
   std::string CellsToString() const;
-
-  void ApplyActionToAbsolutePlayer(const size_t player_id, const uint64_t action_id);
 
   //
   // IMPORTANT MEMORY MANAGEMENT
@@ -317,7 +326,7 @@ private:
   // The order of players during this turn, and the index into that
   // order indicating which player is active for the current
   // board.
-  size_t player_order_count_;
+  size_t player_order_index_;
   TurnOrder player_order_;
 
   // ID of the currently active player.
