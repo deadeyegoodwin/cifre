@@ -43,7 +43,17 @@ std::string AbsoluteOrientationToShortString(AbsoluteOrientation o);
 constexpr size_t ACTION_STEP_STRAIGHT = 3;
 constexpr size_t ACTION_STEP_DIAGONAL = 2;
 
-constexpr size_t TOTAL_ACTIONID_COUNT = 26;
+constexpr uint64_t ACTION_CONTINUE_90_L = 0;
+constexpr uint64_t ACTION_CONTINUE_45_L = 1;
+constexpr uint64_t ACTION_BANK_45_L = 2;
+constexpr uint64_t ACTION_FLAT_45_L = 3;
+constexpr uint64_t ACTION_STRAIGHT = 4;
+constexpr uint64_t ACTION_FLAT_45_R = 5;
+constexpr uint64_t ACTION_BANK_45_R = 6;
+constexpr uint64_t ACTION_CONTINUE_45_R = 7;
+constexpr uint64_t ACTION_CONTINUE_90_R = 8;
+
+constexpr size_t TOTAL_ACTIONID_COUNT = 9 ;
 
 // Return string representation of an action-id.
 std::string ActionIdToString(uint64_t aid);
@@ -57,6 +67,12 @@ uint64_t StringToActionId(const std::string& str);
 void ActionIdToAbsoluteOutcome(
   const uint64_t aid, const AbsoluteOrientation orientation,
   MatrixCoordinate& position_delta, AbsoluteOrientation& new_orientation);
+
+// Return the array of action-IDs that are valid for the turn after
+// action 'aid' is selected. In 'count' return the number of valid
+// action-IDs returned.
+const std::array<uint64_t, TOTAL_ACTIONID_COUNT>&
+ActionIdToValidNextActionIds(uint64_t aid, size_t& count);
 
 //
 // Normalization

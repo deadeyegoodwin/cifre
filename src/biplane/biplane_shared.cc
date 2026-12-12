@@ -165,61 +165,41 @@ enum RelativeStep : uint8_t {
 // The information for each action.
 struct BiplaneActionInfo {
   static constexpr size_t MAX_STEPS_PER_ACTION = 3;
+  const uint64_t aid;
   const std::string_view name;
   const size_t step_count;
   const std::array<RelativeStep, MAX_STEPS_PER_ACTION> steps;
   const int64_t orientation_delta;
+  const size_t next_valid_action_count;
+  const std::array<uint64_t, TOTAL_ACTIONID_COUNT> next_valid_actions;
 };
 
 constexpr cifre::array<BiplaneActionInfo, TOTAL_ACTIONID_COUNT> action_info_ {{
   // === Debug actions ===
-  //BiplaneActionInfo { "0", 0, {F, F, F}, 0},
-  //BiplaneActionInfo { "F", 1, {F, F, F}, 0},
-  //BiplaneActionInfo { "L", 0, {F, F, F}, -1 },
-  //BiplaneActionInfo { "R", 0, {F, F, F}, +1 },
-  // === Slow speed actions ===                // [x,y] N / NE
-  BiplaneActionInfo { "SLOW-EARLY-90-LEFT", 2, {F, BL, F}, -2 }, // (-2, 1) / (-1, 2)
-  BiplaneActionInfo { "SLOW-EARLY-45-LEFT", 2, {F, BL, F}, -1 }, // (-2, 1) / (-1, 2)
-  BiplaneActionInfo { "SLOW-90-LEFT", 1, {FL, F, F}, -2},        // (-2, 2) / (0, 3)
-  BiplaneActionInfo { "SLOW-45-LEFT", 1, {FL, F, F}, -1},        // (-2, 2) / (0, 3)
-  BiplaneActionInfo { "SLOW-LATE-90-LEFT", 2, {L, FR, F}, -2},   // (-1, 2) / (1, 2)
-  BiplaneActionInfo { "SLOW-LATE-45-LEFT", 2, {L, FR, F}, -1},   // (-1, 2) / (1, 2)
-  BiplaneActionInfo { "SLOW-STRAIGHT", 1, {F, F, F}, 0},         // (0, 3) / (2, 2)
-  BiplaneActionInfo { "SLOW-LATE-45-RIGHT", 2, {R, FL, F}, +1},  // (1, 2) / (2, 1)
-  BiplaneActionInfo { "SLOW-LATE-90-RIGHT", 2, {R, FL, F}, +2},  // (1, 2) / (2, 1)
-  BiplaneActionInfo { "SLOW-45-RIGHT", 1, {FR, F, F}, +1},       // (2, 2) / (3, 0)
-  BiplaneActionInfo { "SLOW-90-RIGHT", 1, {FR, F, F}, +2},       // (2, 2) / (3, 0)
-  BiplaneActionInfo { "SLOW-EARLY-45-RIGHT", 2, {F, BR, F}, +1}, // (2, 1) / (2,-1)
-  BiplaneActionInfo { "SLOW-EARLY-90-RIGHT", 2, {F, BR, F}, +2}, // (2, 1) / (2,-1)
-  // === Medium speed actions ===                 // [x,y] N / NE
-  BiplaneActionInfo { "MEDIUM-EARLY-90-LEFT", 2, {L, FL, F}, -2 }, // (-5, 2) / (-2, 5)
-  BiplaneActionInfo { "MEDIUM-EARLY-45-LEFT", 2, {L, FL, F}, -1 }, // (-5, 2) / (-2, 5)
-  BiplaneActionInfo { "MEDIUM-90-LEFT", 2, {FL, FL, F}, -2},       // (-4, 4) / (0, 6)
-  BiplaneActionInfo { "MEDIUM-45-LEFT", 2, {FL, FL, F}, -1},       // (-4, 4) / (0, 6)
-  BiplaneActionInfo { "MEDIUM-LATE-90-LEFT", 2, {F, FL, F}, -2},   // (-2, 5) / (2, 5)
-  BiplaneActionInfo { "MEDIUM-LATE-45-LEFT", 2, {F, FL, F}, -1},   // (-2, 5) / (2, 5)
-  BiplaneActionInfo { "MEDIUM-STRAIGHT", 2, {F, F, F}, 0},         // (0, 6) / (4, 4)
-  BiplaneActionInfo { "MEDIUM-LATE-45-RIGHT", 2, {F, FR, F}, +1},  // (2, 5) / (5, 2)
-  BiplaneActionInfo { "MEDIUM-LATE-90-RIGHT", 2, {F, FR, F}, +2},  // (2, 5) / (5, 2)
-  BiplaneActionInfo { "MEDIUM-45-RIGHT", 2, {FR, FR, F}, +1},      // (4, 4) / (6, 0)
-  BiplaneActionInfo { "MEDIUM-90-RIGHT", 2, {FR, FR, F}, +2},      // (4, 4) / (6, 0)
-  BiplaneActionInfo { "MEDIUM-EARLY-45-RIGHT", 2, {R, FR, F}, +1}, // (5, 2) / (5,-2)
-  BiplaneActionInfo { "MEDIUM-EARLY-90-RIGHT", 2, {R, FR, F}, +2}, // (5, 2) / (5,-2)
+  //BiplaneActionInfo { 0, "0", 0, {F, F, F}, 0},
+  //BiplaneActionInfo { 1, "F", 1, {F, F, F}, 0},
+  //BiplaneActionInfo { 2, "L", 0, {F, F, F}, -1 },
+  //BiplaneActionInfo { 3, "R", 0, {F, F, F}, +1 },
+  // === Actions ===
+  BiplaneActionInfo { ACTION_CONTINUE_90_L, "CONTINUE-90-L", 2, { FL, L, F }, -2,
+    1, { ACTION_STRAIGHT } },
+  BiplaneActionInfo { ACTION_CONTINUE_45_L, "CONTINUE-45-L", 1, { FL, F, F }, -1,
+    1, { ACTION_STRAIGHT } },
+  BiplaneActionInfo { ACTION_BANK_45_L,     "BANK-45-L",     1, { FL, F, F }, -1,
+    3, { ACTION_STRAIGHT, ACTION_CONTINUE_45_L, ACTION_CONTINUE_90_L } },
+  BiplaneActionInfo { ACTION_FLAT_45_L,     "FLAT-45-L",     1, { FL, F, F }, -1,
+    5, { ACTION_BANK_45_L, ACTION_FLAT_45_L, ACTION_STRAIGHT, ACTION_FLAT_45_R, ACTION_BANK_45_R } },
+  BiplaneActionInfo { ACTION_STRAIGHT,      "STRAIGHT",      1, { F,  F, F },  0,
+    5, { ACTION_BANK_45_L, ACTION_FLAT_45_L, ACTION_STRAIGHT, ACTION_FLAT_45_R, ACTION_BANK_45_R } },
+  BiplaneActionInfo { ACTION_FLAT_45_R,     "FLAT-45-R",     1, { FR, F, F },  1,
+    5, { ACTION_BANK_45_L, ACTION_FLAT_45_L, ACTION_STRAIGHT, ACTION_FLAT_45_R, ACTION_BANK_45_R } },
+  BiplaneActionInfo { ACTION_BANK_45_R,     "BANK-45-R",     1, { FR, F, F },  1,
+    3, { ACTION_STRAIGHT, ACTION_CONTINUE_45_R, ACTION_CONTINUE_90_R } },
+  BiplaneActionInfo { ACTION_CONTINUE_45_R, "CONTINUE-45-R", 1, { FR, F, F },  1,
+    1, { ACTION_STRAIGHT } },
+  BiplaneActionInfo { ACTION_CONTINUE_90_R, "CONTINUE-90-R", 2, { FR, R, F },  2,
+    1, { ACTION_STRAIGHT } }
 }};
-    // // ================= FAST TIER =================
-    // {3, {L, FL, FL}, -2}, // FAST_EARLY_90_L (-7, 4) / (-2, 8)
-    // {3, {L, FL, FL}, -1}, // FAST_EARLY_45_L (-7, 4) / (-2, 8)
-    // {3, {F, FL, FL}, -2}, // FAST_MID_90_L   (-4, 7) / ( 2, 8)
-    // {3, {F, FL, FL}, -1}, // FAST_MID_45_L   (-4, 7) / ( 2, 8)
-    // {3, {F, F, FL}, -2}, // FAST_LATE_90_L  (-2, 8) / ( 4, 7)
-    // {3, {F, F, FL}, -1}, // FAST_LATE_45_L  (-2, 8) / ( 4, 7)
-    // {3, {F, F, F }, 0}, // FAST_STRAIGHT   ( 0, 9) / ( 6, 6)
-    // {3, {F, F, FR}, +1}, // FAST_LATE_45_R  ( 2, 8) / ( 7, 4)
-    // {3, {F, F, FR}, +2}, // FAST_LATE_90_R  ( 2, 8) / ( 7, 4)
-    // {3, {F, FR, FR}, +1}, // FAST_MID_45_R   ( 4, 7) / ( 8, 2)
-    // {3, {F, FR, FR}, +2}, // FAST_MID_90_R   ( 4, 7) / ( 8, 2)
-    // {3, {R, FR, FR}, +1}, // FAST_EARLY_45_R ( 7, 4) / ( 8,-2)
-    // {3, {R, FR, FR}, +2}  // FAST_EARLY_90_R ( 7, 4) / ( 8,-2)
 
 struct BiplaneActionOutcome {
   MatrixCoordinate position_delta;
@@ -236,6 +216,7 @@ constexpr BiplaneActionOutcomeForOrientation init_action_outcomes_()
   for (size_t oidx = 0; oidx < ABSOLUTE_ORIENTATION_COUNT; ++oidx) {
     for (size_t aid = 0; aid < TOTAL_ACTIONID_COUNT; ++aid) {
       const auto& ainfo = action_info_[aid];
+      assert(ainfo.aid == aid);
       MatrixCoordinate position_delta(0, 0);
       for (size_t sidx = 0; sidx < ainfo.step_count; ++sidx) {
         const size_t step_abs_dir =
@@ -262,22 +243,16 @@ constexpr BiplaneActionOutcomeForOrientation action_outcome_from_orientation_ = 
 // Compile-time sanity checking for action outcome calculations.
 static_assert(
   action_outcome_from_orientation_[
-    size_t(AbsoluteOrientation::SOUTH_WEST)][6 /*SLOW-STRAIGHT*/].position_delta == MatrixCoordinate(-2, -2));
+    size_t(AbsoluteOrientation::NORTH)][ACTION_CONTINUE_90_L].position_delta == MatrixCoordinate(2, -5));
 static_assert(
   action_outcome_from_orientation_[
-    size_t(AbsoluteOrientation::SOUTH_WEST)][6 /*SLOW-STRAIGHT*/].new_orientation == AbsoluteOrientation::SOUTH_WEST);
+    size_t(AbsoluteOrientation::NORTH)][ACTION_CONTINUE_90_L].new_orientation == AbsoluteOrientation::WEST);
 static_assert(
   action_outcome_from_orientation_[
-    size_t(AbsoluteOrientation::WEST)][10 /*SLOW-90-RIGHT*/].position_delta == MatrixCoordinate(2, -2));
+    size_t(AbsoluteOrientation::NORTH_WEST)][ACTION_CONTINUE_90_L].position_delta == MatrixCoordinate(-2, -5));
 static_assert(
   action_outcome_from_orientation_[
-    size_t(AbsoluteOrientation::WEST)][10 /*SLOW-90-RIGHT*/].new_orientation == AbsoluteOrientation::NORTH);
-static_assert(
-  action_outcome_from_orientation_[
-    size_t(AbsoluteOrientation::NORTH_EAST)][21 /*MEDIUM-LATE-90-RIGHT*/].position_delta == MatrixCoordinate(2, 5));
-static_assert(
-  action_outcome_from_orientation_[
-    size_t(AbsoluteOrientation::NORTH_EAST)][21 /*MEDIUM-LATE-90-RIGHT*/].new_orientation == AbsoluteOrientation::SOUTH_EAST);
+    size_t(AbsoluteOrientation::NORTH_WEST)][ACTION_CONTINUE_90_L].new_orientation == AbsoluteOrientation::SOUTH_WEST);
 
 
 std::string
@@ -308,6 +283,14 @@ ActionIdToAbsoluteOutcome(
   const auto& outcome = action_outcome_from_orientation_[size_t(orientation)][aid];
   position_delta = outcome.position_delta;
   new_orientation = outcome.new_orientation;
+}
+
+const std::array<uint64_t, TOTAL_ACTIONID_COUNT>&
+ActionIdToValidNextActionIds(uint64_t aid, size_t& count)
+{
+  assert(aid < TOTAL_ACTIONID_COUNT);
+  count = action_info_[aid].next_valid_action_count;
+  return action_info_[aid].next_valid_actions;
 }
 
 }} // namespace cifre::biplane
