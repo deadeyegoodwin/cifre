@@ -101,7 +101,7 @@ Board::Board(const Board& other, std::pmr::memory_resource* arena) :
   logger_(other.logger_), max_cell_distance_(other.max_cell_distance_),
   visible_2d_size_(other.visible_2d_size_), players_(other.players_),
   player_positions_(other.player_positions_), player_orientations_(other.player_orientations_),
-  player_advantages_(other.player_advantages_),
+  player_last_actions_(other.player_last_actions_), player_advantages_(other.player_advantages_),
   player_order_index_(other.player_order_index_), player_order_(other.player_order_),
   active_player_id_(other.active_player_id_), terminal_status_(other.terminal_status_),
   valid_action_ids_(other.valid_action_ids_.begin(), other.valid_action_ids_.end(), arena),
@@ -141,6 +141,10 @@ Board::Hash() const
   // so no need to include active player.
   hash += MatrixCoordinateHash()(player_positions_[nonactive_player_id]) ^ (hash >> 23);
   hash += (size_t(player_orientations_[nonactive_player_id]) * mulp) ^ (hash >> 23);
+
+  // FIXME don't include player_last_actions_. We need some other cell plane to indicate
+  // when a continuation move is all that is allowed, but based only on some information
+  // that a human player could also determine from just the observable state.
 
   // Include advantage state of every player.
   hash += (size_t(player_advantages_[active_player_id_]) * mulp) ^ (hash >> 23);
@@ -264,12 +268,10 @@ Board::Update(uint64_t action_id)
   }
 
   active_player_id_ = player_order_[player_order_index_];
-  UpdateValidActions();
 
   BoardToRelative();
-
-  // Set cell planes based on updated state.
   UpdateCellPlanes();
+  UpdateValidActions();
 
   LOG_DEBUG(*logger_, "==== Next Player Model Input ====\n" + CellsToString() + "\n========");
 }
@@ -496,8 +498,11 @@ Board::CellsToString() const
 void
 Board::UpdateValidActions()
 {
-  valid_action_ids_.resize(TotalActionIdCount());
-  std::iota(valid_action_ids_.begin(), valid_action_ids_.end(), 0);
+  size_t vaids_count;
+  const auto& vaids =
+    ActionIdToValidNextActionIds(player_last_actions_[active_player_id_], vaids_count);
+  valid_action_ids_.resize(vaids_count);
+  std::copy_n(vaids.begin(), vaids_count, valid_action_ids_.begin());
 
 #ifndef NDEBUG
   {
@@ -623,6 +628,7 @@ Board::ApplyActionToAbsolutePlayer(const size_t player_id, const uint64_t action
 
   player_positions_[player_id] += position_delta;
   player_orientations_[player_id] = new_orientation;
+  player_last_actions_[player_id] = action_id;
 }
 
 void
@@ -648,12 +654,10 @@ Board::SetToPlayerOrder(size_t order_index)
   }
 
   active_player_id_ = player_order_[player_order_index_];
-  UpdateValidActions();
 
   BoardToRelative();
-
-  // Set cell planes based on updated state.
   UpdateCellPlanes();
+  UpdateValidActions();
 }
 
 void
@@ -775,6 +779,7 @@ Board::InitializeScenario(BiplaneScenario scenario)
     case BiplaneScenario::RANDOM: {
       player_positions_[0] = MatrixCoordinate(0, 0);
       player_orientations_[0] = AbsoluteOrientation::NORTH;
+      player_last_actions_[0] = ACTION_STRAIGHT;
       player_advantages_[0] = NoPlayerId();
 
       for (size_t idx = 1; idx < PLAYER_COUNT; ++idx) {
@@ -782,6 +787,7 @@ Board::InitializeScenario(BiplaneScenario scenario)
           MatrixCoordinate(rand(size_t(0), visible_2d_size_.RowCount() - 1) - max_cell_distance_,
                            rand(size_t(0), visible_2d_size_.ColumnCount() - 1) - max_cell_distance_);
         player_orientations_[idx] = AbsoluteOrientation(rand(size_t(0), ABSOLUTE_ORIENTATION_COUNT - 1));
+        player_last_actions_[idx] = ACTION_STRAIGHT;
         player_advantages_[idx] = NoPlayerId();
       }
     }
@@ -798,6 +804,7 @@ Board::InitializeScenario(BiplaneScenario scenario)
           player_positions_[idx] = MatrixCoordinate(max_cell_distance_ - 1, max_cell_distance_ - 1);
           player_orientations_[idx] = AbsoluteOrientation::WEST;
         }
+        player_last_actions_[idx] = ACTION_STRAIGHT;
         player_advantages_[idx] = NoPlayerId();
       }
     }

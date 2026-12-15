@@ -319,6 +319,10 @@ private:
   cifre::array<MatrixCoordinate, PLAYER_COUNT> player_positions_;
   cifre::array<AbsoluteOrientation, PLAYER_COUNT> player_orientations_;
 
+  // For each player, the last action performed by the player (that
+  // is, the action performed in the previous turn.
+  cifre::array<size_t, PLAYER_COUNT> player_last_actions_;
+
   // For each player, the other player that they have an advantage
   // over, or NoPlayerId() if there is no advantage.
   cifre::array<size_t, PLAYER_COUNT> player_advantages_;

@@ -53,7 +53,7 @@ constexpr uint64_t ACTION_BANK_45_R = 6;
 constexpr uint64_t ACTION_CONTINUE_45_R = 7;
 constexpr uint64_t ACTION_CONTINUE_90_R = 8;
 
-constexpr size_t TOTAL_ACTIONID_COUNT = 9 ;
+constexpr size_t TOTAL_ACTIONID_COUNT = 9;
 
 // Return string representation of an action-id.
 std::string ActionIdToString(uint64_t aid);

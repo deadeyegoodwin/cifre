@@ -301,7 +301,7 @@ def main():
             'num_rows' : nnet_shape[0],
             'num_cols' : nnet_shape[1],
             'num_residual_blocks' : 5,
-            'num_actions' : 26, # see biplane::action::TOTAL_ACTIONID_COUNT
+            'num_actions' : 9, # see biplane::action::TOTAL_ACTIONID_COUNT
             'dropout' : 0.25,
             'num_channels' : 128 }
         nnet_train = CifreResidualConvNNet(nnet_args)
