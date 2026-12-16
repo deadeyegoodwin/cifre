@@ -245,6 +245,9 @@ public:
   // new player order, active player, etc.
   void SetToPlayerOrder(size_t order_index);
 
+  // Debug-focused output showing cell-plane values.
+  std::string ToDebugString() const;
+
 private:
   // Don't allow default copy constructor or assignment to force the
   // version above that requires an arena. Don't allow move
@@ -294,7 +297,6 @@ private:
   void FillCellPlane(const size_t pidx, const float v);
   bool ValidateCellPlanes(const size_t sidx, const size_t eidx, const float v) const;
   bool ValidateCellPlane(const size_t pidx, const float v) const;
-  std::string CellsToString() const;
 
   //
   // IMPORTANT MEMORY MANAGEMENT

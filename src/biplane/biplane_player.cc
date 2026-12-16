@@ -64,11 +64,9 @@ TurnManager::NextAction(
       const size_t pid = turn_order_[idx];
       assert(pid == players_[pid]->Id());
 
-      // FIXME make a copy of 'board' and update so that it is
-      // relative to player 'pid'. That puts the board in state
-      // relative to 'pid' (and in future the appropriate piece). And
-      // sets the board board player-order state so that it is the
-      // start of a turn with 'pid' as the active player.
+      // Make a copy of 'board' and update so that it is relative to
+      // player 'pid', and set the board player-order state so that it
+      // is the start of a turn with 'pid' as the active player.
       StateUniquePtr scopy = board.Copy(std::pmr::new_delete_resource());
       Board& bcopy = dynamic_cast<Board&>(*scopy);
       bcopy.SetToPlayerOrder(idx);
@@ -78,6 +76,17 @@ TurnManager::NextAction(
 
       turn_order_action_[idx] =
         player_next_action_internal_[pid](bcopy, max_game_sideturns_remaining);
+
+      // If 'quit' is selected for any player/piece, then set all
+      // subsequent to 'quit' as well. This causes game to quit
+      // immediately without first asking all other players for their
+      // action.
+      if (turn_order_action_[idx].Kind() == Action::ActionKind::QUIT) {
+        for (++idx; idx < turn_order_.size(); ++idx) {
+          turn_order_action_[idx] = Action::ActionKind::QUIT;
+        }
+        break;
+      }
     }
   }
 
@@ -101,8 +110,8 @@ HumanPlayer::Usage() const
   sstr << "'h' : help\n";
   sstr << "'q' : quit\n";
   sstr << "'s' : show board\n";
+  sstr << "'d' : show debug board\n";
   sstr << "'z' : suggest action with alphazero\n";
-  sstr << "'<move number>' : Perform maneuver";
   return sstr.str();
 }
 
@@ -120,7 +129,17 @@ HumanPlayer::NextActionInternal(const Board& board, size_t max_game_sideturns_re
   THROWIF(action_ids.empty(), "player '" + name_ + "' has no valid action to choose from");
 
   while (true) {
-    LOG_GAME_IE(*logger_, Name()  + " (" + Char() + "): ", 0 /* indent */, false /* endline */);
+    if (logger_->IsEnabled(Logger::Kind::GAME)) {
+      LOG_GAME_IE(*logger_, "actions:", 0 /* indent */, false /* endline */);
+      for (uint64_t aid : action_ids) {
+        LOG_GAME_IE(
+          *logger_, " (" + std::to_string(aid) + ")" + ActionIdToString(aid),
+          0 /* indent */, false /* endline */);
+      }
+      LOG_GAME_IE(
+        *logger_, "\n" + Name()  + " (" + Char() + "): ",
+        0 /* indent */, false /* endline */);
+    }
 
     std::string line;
     std::getline(std::cin, line);
@@ -153,6 +172,9 @@ HumanPlayer::NextActionInternal(const Board& board, size_t max_game_sideturns_re
       break;
 
     case Action::ActionKind::CUSTOM_0:
+      LOG_GAME(*logger_, board.ToDebugString());
+      break;
+
     case Action::ActionKind::CUSTOM_1:
     case Action::ActionKind::CUSTOM_2:
     case Action::ActionKind::CUSTOM_3:

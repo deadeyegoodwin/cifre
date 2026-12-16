@@ -93,7 +93,7 @@ Board::Board(
       "abs position [" + player_positions_[idx].ToString() + "] " +
       AbsoluteOrientationToShortString(player_orientations_[idx]));
   }
-  LOG_DEBUG(*logger_, "==== Initial Model Input ====\n" + CellsToString() + "\n========");
+  LOG_DEBUG(*logger_, "==== Initial Model Input ====\n" + ToDebugString() + "\n========");
 #endif
 }
 
@@ -288,7 +288,7 @@ Board::Update(uint64_t action_id)
   UpdateCellPlanes();
   UpdateValidActions();
 
-  LOG_DEBUG(*logger_, "==== Next Player Model Input ====\n" + CellsToString() + "\n========");
+  LOG_DEBUG(*logger_, "==== Next Player Model Input ====\n" + ToDebugString() + "\n========");
 }
 
 bool
@@ -330,6 +330,7 @@ Board::StringToAction(const std::string& str) const
     case 'q': return Action(Action::ActionKind::QUIT);
     case 's': return Action(Action::ActionKind::SHOW_STATE);
     case 'z': return Action(Action::ActionKind::QUERY_ALPHAZERO);
+    case 'd': return Action(Action::ActionKind::CUSTOM_0);
     default:
       break;
     }
@@ -469,9 +470,16 @@ Board::ToString() const
 }
 
 std::string
-Board::CellsToString() const
+Board::ToDebugString() const
 {
   std::stringstream sstr;
+
+  sstr
+    << "Active: " << ActivePlayer()->Name() << " (p" << active_player_id_ << "), "
+    << "last action: " << ActionIdToString(player_last_actions_[active_player_id_]) << "\n";
+  sstr
+    << "Non-active: " << OpponentPlayer()->Name() << " (p" << OpponentPlayerId() << "), "
+    << "last action: " << ActionIdToString(player_last_actions_[OpponentPlayerId()]) << "\n";
 
   // 'piece_id_chars' is the number of characters in a cell dedicated
   // to showing piece IDs. So a value of 3 indicates 2 piece IDs plus
@@ -516,8 +524,6 @@ Board::CellsToString() const
     << "\nNormalization: "
     << ((CellValueAt(MatrixCoordinate(0, 0), CELL_PLANE_NORMALIZATION_IDX) == CELL_ACTIVE) ?
         "NORTH" : "NORTH-EAST");
-  sstr
-    << "\nOpponent last action: " << player_last_actions_[OpponentPlayerId()];
   sstr
     << "\nOpponent-disallowed-left plane: "
     << ((CellValueAt(MatrixCoordinate(0, 0), CELL_PLANE_OPPONENT_DISALLOWED_LEFT_IDX) == CELL_ACTIVE) ?
