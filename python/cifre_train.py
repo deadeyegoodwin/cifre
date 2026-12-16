@@ -285,7 +285,7 @@ def main():
         nnet_train = CifreResidualConvNNet(nnet_args)
         nnet_export = CifreResidualConvNNet(nnet_args)
     elif FLAGS.game == 'biplane':
-        num_planes = 10    # see biplane::Board::CELL_PLANE_COUNT
+        num_planes = 12    # see biplane::Board::CELL_PLANE_COUNT
         default_max_distance = 4 # see biplane::DEFAULT_MAX_DISTANCE
         max_distance = default_max_distance if (FLAGS.game_shape is None) else FLAGS.game_shape[0]
         game_shape = (max_distance,)

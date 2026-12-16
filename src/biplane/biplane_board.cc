@@ -101,7 +101,7 @@ Board::Board(const Board& other, std::pmr::memory_resource* arena) :
   logger_(other.logger_), max_cell_distance_(other.max_cell_distance_),
   visible_2d_size_(other.visible_2d_size_), players_(other.players_),
   player_positions_(other.player_positions_), player_orientations_(other.player_orientations_),
-  player_last_actions_(other.player_last_actions_), player_advantages_(other.player_advantages_),
+  player_last_actions_(other.player_last_actions_),
   player_order_index_(other.player_order_index_), player_order_(other.player_order_),
   active_player_id_(other.active_player_id_), terminal_status_(other.terminal_status_),
   valid_action_ids_(other.valid_action_ids_.begin(), other.valid_action_ids_.end(), arena),
@@ -142,13 +142,18 @@ Board::Hash() const
   hash += MatrixCoordinateHash()(player_positions_[nonactive_player_id]) ^ (hash >> 23);
   hash += (size_t(player_orientations_[nonactive_player_id]) * mulp) ^ (hash >> 23);
 
-  // FIXME don't include player_last_actions_. We need some other cell plane to indicate
-  // when a continuation move is all that is allowed, but based only on some information
-  // that a human player could also determine from just the observable state.
-
-  // Include advantage state of every player.
-  hash += (size_t(player_advantages_[active_player_id_]) * mulp) ^ (hash >> 23);
-  hash += (size_t(player_advantages_[nonactive_player_id]) * mulp) ^ (hash >> 23);
+  // Include indication of the action directions that the opponent is
+  // disallowed from performing.
+  const uint64_t nonactive_last_action = player_last_actions_[nonactive_player_id];
+  if (ActionIdToNextActionDisallowedDirection(nonactive_last_action, ActionDirection::LEFT)) {
+    hash += ((size_t(ActionDirection::LEFT) + 1) * mulp) ^ (hash >> 23);
+  }
+  if (ActionIdToNextActionDisallowedDirection(nonactive_last_action, ActionDirection::STRAIGHT)) {
+    hash += ((size_t(ActionDirection::STRAIGHT) + 1) * mulp) ^ (hash >> 23);
+  }
+  if (ActionIdToNextActionDisallowedDirection(nonactive_last_action, ActionDirection::RIGHT)) {
+    hash += ((size_t(ActionDirection::RIGHT) + 1) * mulp) ^ (hash >> 23);
+  }
 
   // Where this board is in the turn order is important to
   // differentiate because even if the board is otherwise the same,
@@ -183,8 +188,18 @@ Board::Equal(const State* other) const
     return false;
   }
 
-  if ((player_advantages_[active_player_id_] != ob->player_advantages_[active_player_id_]) ||
-      (player_advantages_[nonactive_player_id] != ob->player_advantages_[nonactive_player_id])) {
+  const uint64_t nonactive_last_action = player_last_actions_[nonactive_player_id];
+  const uint64_t ob_nonactive_last_action = ob->player_last_actions_[nonactive_player_id];
+  if (ActionIdToNextActionDisallowedDirection(nonactive_last_action, ActionDirection::LEFT) !=
+      ActionIdToNextActionDisallowedDirection(ob_nonactive_last_action, ActionDirection::LEFT)) {
+    return false;
+  }
+  if (ActionIdToNextActionDisallowedDirection(nonactive_last_action, ActionDirection::STRAIGHT) !=
+      ActionIdToNextActionDisallowedDirection(ob_nonactive_last_action, ActionDirection::STRAIGHT)) {
+    return false;
+  }
+  if (ActionIdToNextActionDisallowedDirection(nonactive_last_action, ActionDirection::RIGHT) !=
+      ActionIdToNextActionDisallowedDirection(ob_nonactive_last_action, ActionDirection::RIGHT)) {
     return false;
   }
 
@@ -429,11 +444,25 @@ Board::ToString() const
     << " " << dn_label << " "
     << std::string(post_dash_count, '-') << " " << dr_label;
 
-  if (player_advantages_[active_player_id_] != NoPlayerId()) {
+  const bool disallowed_left =
+    ActionIdToNextActionDisallowedDirection(player_last_actions_[active_player_id_], ActionDirection::LEFT);
+  const bool disallowed_straight =
+    ActionIdToNextActionDisallowedDirection(player_last_actions_[active_player_id_], ActionDirection::STRAIGHT);
+  const bool disallowed_right =
+    ActionIdToNextActionDisallowedDirection(player_last_actions_[active_player_id_], ActionDirection::RIGHT);
+  if (disallowed_left || disallowed_straight || disallowed_right) {
     sstr
       << "\n" << players_[active_player_id_]->Name() << " (p" << active_player_id_ << ")"
-      << " has advantage on " << players_[player_advantages_[active_player_id_]]->Name()
-      << " (p" << player_advantages_[active_player_id_] << ")";
+      << " cannot choose action in direction(s):";
+    if (disallowed_left) {
+      sstr << " left";
+    }
+    if (disallowed_straight) {
+      sstr << " straight";
+    }
+    if (disallowed_right) {
+      sstr << " right";
+    }
   }
 
   return sstr.str();
@@ -488,8 +517,18 @@ Board::CellsToString() const
     << ((CellValueAt(MatrixCoordinate(0, 0), CELL_PLANE_NORMALIZATION_IDX) == CELL_ACTIVE) ?
         "NORTH" : "NORTH-EAST");
   sstr
-    << "\nAdvantage plane: "
-    << ((CellValueAt(MatrixCoordinate(0, 0), CELL_PLANE_ADVANTAGE_IDX) == CELL_ACTIVE) ?
+    << "\nOpponent last action: " << player_last_actions_[OpponentPlayerId()];
+  sstr
+    << "\nOpponent-disallowed-left plane: "
+    << ((CellValueAt(MatrixCoordinate(0, 0), CELL_PLANE_OPPONENT_DISALLOWED_LEFT_IDX) == CELL_ACTIVE) ?
+        "ACTIVE" : "EMPTY");
+  sstr
+    << "\nOpponent-disallowed-straight plane: "
+    << ((CellValueAt(MatrixCoordinate(0, 0), CELL_PLANE_OPPONENT_DISALLOWED_STRAIGHT_IDX) == CELL_ACTIVE) ?
+        "ACTIVE" : "EMPTY");
+  sstr
+    << "\nOpponent-disallowed-right plane: "
+    << ((CellValueAt(MatrixCoordinate(0, 0), CELL_PLANE_OPPONENT_DISALLOWED_RIGHT_IDX) == CELL_ACTIVE) ?
         "ACTIVE" : "EMPTY");
 
   return sstr.str();
@@ -604,14 +643,14 @@ Board::UpdateCellPlanes()
   }
   assert(ValidateCellPlane(CELL_PLANE_NORMALIZATION_IDX, north_normalized));
 
-  // If the active player has an advantage then set the advantage cell
-  // plane to CELL_ACTIVE, otherwise CELL_EMPTY.
-  const float adv = (
-    (player_advantages_[active_player_id_] == NoPlayerId()) ? CELL_EMPTY : CELL_ACTIVE);
-  if (adv != CellValueAt(MatrixCoordinate(0, 0), CELL_PLANE_ADVANTAGE_IDX)) {
-    FillCellPlane(CELL_PLANE_ADVANTAGE_IDX, adv);
-  }
-  assert(ValidateCellPlane(CELL_PLANE_ADVANTAGE_IDX, adv));
+  // If the non-active player has a disallowed action direction, then
+  // set the appropriate cell plane to CELL_ACTIVE, otherwise CELL_EMPTY.
+  SetOpponentDisallowedDirectionCellPlane(
+    ActionDirection::LEFT, CELL_PLANE_OPPONENT_DISALLOWED_LEFT_IDX);
+  SetOpponentDisallowedDirectionCellPlane(
+    ActionDirection::STRAIGHT, CELL_PLANE_OPPONENT_DISALLOWED_STRAIGHT_IDX);
+  SetOpponentDisallowedDirectionCellPlane(
+    ActionDirection::RIGHT, CELL_PLANE_OPPONENT_DISALLOWED_RIGHT_IDX);
 }
 
 void
@@ -658,6 +697,19 @@ Board::SetToPlayerOrder(size_t order_index)
   BoardToRelative();
   UpdateCellPlanes();
   UpdateValidActions();
+}
+
+void
+Board::SetOpponentDisallowedDirectionCellPlane(
+  ActionDirection dir, size_t cell_plane_idx)
+{
+  const float disallowed_cv =
+    (ActionIdToNextActionDisallowedDirection(
+      player_last_actions_[OpponentPlayerId()], dir) ? CELL_ACTIVE : CELL_EMPTY);
+  if (disallowed_cv != CellValueAt(MatrixCoordinate(0, 0), cell_plane_idx)) {
+    FillCellPlane(cell_plane_idx, disallowed_cv);
+  }
+  assert(ValidateCellPlane(cell_plane_idx, disallowed_cv));
 }
 
 void
@@ -772,15 +824,13 @@ Board::InitializeScenario(BiplaneScenario scenario)
   static common::Random rand;
 
   switch (scenario) {
-    // Position and orientation random for each player. For now never
-    // set any advantage. To do this we put the first player at [0,0]
-    // NORTH absolute and then randomly place the other players
-    // around.
+    // Position and orientation random for each player. To do this we
+    // put the first player at [0,0] NORTH absolute and then randomly
+    // place the other players around.
     case BiplaneScenario::RANDOM: {
       player_positions_[0] = MatrixCoordinate(0, 0);
       player_orientations_[0] = AbsoluteOrientation::NORTH;
       player_last_actions_[0] = ACTION_STRAIGHT;
-      player_advantages_[0] = NoPlayerId();
 
       for (size_t idx = 1; idx < PLAYER_COUNT; ++idx) {
         player_positions_[idx] =
@@ -788,7 +838,6 @@ Board::InitializeScenario(BiplaneScenario scenario)
                            rand(size_t(0), visible_2d_size_.ColumnCount() - 1) - max_cell_distance_);
         player_orientations_[idx] = AbsoluteOrientation(rand(size_t(0), ABSOLUTE_ORIENTATION_COUNT - 1));
         player_last_actions_[idx] = ACTION_STRAIGHT;
-        player_advantages_[idx] = NoPlayerId();
       }
     }
     break;
@@ -805,7 +854,6 @@ Board::InitializeScenario(BiplaneScenario scenario)
           player_orientations_[idx] = AbsoluteOrientation::WEST;
         }
         player_last_actions_[idx] = ACTION_STRAIGHT;
-        player_advantages_[idx] = NoPlayerId();
       }
     }
     break;

@@ -28,24 +28,31 @@ static constexpr size_t DEFAULT_MAX_DISTANCE = 4;
 // as the "orientation cell planes". Following those are other cell
 // planes:
 //
-//   0-7: orientation cell planes (plane 0 represents
-//        AbsoluteOrientation::NORTH, plane 1 represents
-//        AbsoluteOrientation::NORTH_EAST, etc.)
+//     0-7: orientation cell planes (plane 0 represents
+//          AbsoluteOrientation::NORTH, plane 1 represents
+//          AbsoluteOrientation::NORTH_EAST, etc.)
 //
-//     8: normalization cell plane (set to all CELL_ACTIVE if the
-//        active player is normalized to FRONT, set to all CELL_EMPTY
-//        if the active player is normalized to FRONT-RIGHT).
+//       8: normalization cell plane (set to all CELL_ACTIVE if the
+//          active player is normalized to FRONT, set to all
+//          CELL_EMPTY if the active player is normalized to
+//          FRONT-RIGHT).
 //
-//     9: advantage cell plane (set to all CELL_ACTIVE if the active player
-//        has an advantage over the other player). FIXME will need multiple
-//        once multiple players supported.
+// 9,10,11: "disallowed-direction" cell plane for left, straight,
+//          right, set to all CELL_ACTIVE if the opponent player/piece
+//          is not allowed to perform an action in the direction for
+//          their next action. All of these planes cannot be
+//          CELL_ACTIVE as that would imply that the opponent could
+//          perform no action.
 //
-static constexpr size_t CELL_PLANE_COUNT = 10;
+static constexpr size_t CELL_PLANE_COUNT = 12;
 static constexpr size_t CELL_PLANE_ORIENTATION_COUNT = 8;
 static constexpr size_t CELL_PLANE_NORMALIZATION_IDX = 8;
 static constexpr size_t CELL_PLANE_NORMALIZATION_COUNT = 1;
-static constexpr size_t CELL_PLANE_ADVANTAGE_IDX = 9;
-static constexpr size_t CELL_PLANE_ADVANTAGE_COUNT = 1;
+static constexpr size_t CELL_PLANE_OPPONENT_DISALLOWED_IDX = 9;
+static constexpr size_t CELL_PLANE_OPPONENT_DISALLOWED_COUNT = 3;
+static constexpr size_t CELL_PLANE_OPPONENT_DISALLOWED_LEFT_IDX = 9;
+static constexpr size_t CELL_PLANE_OPPONENT_DISALLOWED_STRAIGHT_IDX = 10;
+static constexpr size_t CELL_PLANE_OPPONENT_DISALLOWED_RIGHT_IDX = 11;
 
 static constexpr float CELL_EMPTY = 0.0;
 static constexpr float CELL_ACTIVE = 1.0;
@@ -135,9 +142,9 @@ using TurnOrder = cifre::array<size_t, PLAYER_COUNT>;
 //
 //   - only collect training samples for boards that represent
 //     start-of-turn where active player has no prior knowledge of
-//     that other player has done, and thus model is trained only from
-//     situations where it has no prior knowledge of what the other
-//     player is doing for a given turn.
+//     what the other player has done, and thus the model is trained
+//     only from situations where it has no prior knowledge of what
+//     the other player is doing for a given turn.
 //
 //   - when using trained model for actual game play, the board state
 //     is always presented as being at start-of-turn to match how the
@@ -282,6 +289,7 @@ private:
   void BoardToAbsolute();
   void BoardToRelative();
 
+  void SetOpponentDisallowedDirectionCellPlane(ActionDirection dir, size_t cell_plane_idx);
   void UnsetOrientationCellPlanes();
   void FillCellPlane(const size_t pidx, const float v);
   bool ValidateCellPlanes(const size_t sidx, const size_t eidx, const float v) const;
@@ -321,11 +329,7 @@ private:
 
   // For each player, the last action performed by the player (that
   // is, the action performed in the previous turn.
-  cifre::array<size_t, PLAYER_COUNT> player_last_actions_;
-
-  // For each player, the other player that they have an advantage
-  // over, or NoPlayerId() if there is no advantage.
-  cifre::array<size_t, PLAYER_COUNT> player_advantages_;
+  cifre::array<uint64_t, PLAYER_COUNT> player_last_actions_;
 
   // The order of players during this turn, and the index into that
   // order indicating which player is active for the current

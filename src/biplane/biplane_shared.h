@@ -40,9 +40,19 @@ std::string AbsoluteOrientationToShortString(AbsoluteOrientation o);
 //
 // Actions
 //
+
+// 3:2 grid sizing.
 constexpr size_t ACTION_STEP_STRAIGHT = 3;
 constexpr size_t ACTION_STEP_DIAGONAL = 2;
 
+// Action directions.
+enum class ActionDirection {
+  LEFT = 0,
+  STRAIGHT = 1,
+  RIGHT = 2
+};
+
+// Action IDs.
 constexpr uint64_t ACTION_CONTINUE_90_L = 0;
 constexpr uint64_t ACTION_CONTINUE_45_L = 1;
 constexpr uint64_t ACTION_BANK_45_L = 2;
@@ -73,6 +83,11 @@ void ActionIdToAbsoluteOutcome(
 // action-IDs returned.
 const std::array<uint64_t, TOTAL_ACTIONID_COUNT>&
 ActionIdToValidNextActionIds(uint64_t aid, size_t& count);
+
+// Return true if it is disallowed to perform a 'dir'ection action
+// immediately after action 'aid'.
+bool ActionIdToNextActionDisallowedDirection(
+  const uint64_t aid, const ActionDirection dir);
 
 //
 // Normalization
