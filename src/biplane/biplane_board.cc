@@ -142,17 +142,15 @@ Board::Hash() const
   hash += MatrixCoordinateHash()(player_positions_[nonactive_player_id]) ^ (hash >> 23);
   hash += (size_t(player_orientations_[nonactive_player_id]) * mulp) ^ (hash >> 23);
 
-  // Include indication of the action directions that the opponent is
-  // disallowed from performing.
-  const uint64_t nonactive_last_action = player_last_actions_[nonactive_player_id];
-  if (ActionIdToNextActionDisallowedDirection(nonactive_last_action, ActionDirection::LEFT)) {
-    hash += ((size_t(ActionDirection::LEFT) + 1) * mulp) ^ (hash >> 23);
-  }
-  if (ActionIdToNextActionDisallowedDirection(nonactive_last_action, ActionDirection::STRAIGHT)) {
-    hash += ((size_t(ActionDirection::STRAIGHT) + 1) * mulp) ^ (hash >> 23);
-  }
-  if (ActionIdToNextActionDisallowedDirection(nonactive_last_action, ActionDirection::RIGHT)) {
-    hash += ((size_t(ActionDirection::RIGHT) + 1) * mulp) ^ (hash >> 23);
+  // Include indication of the action restrictions that the opponent
+  // has due to the last action they performed (that is, the action
+  // they performed during the previous turn).
+  const auto& nonactive_restrictions =
+    ActionIdToRestrictions(player_last_actions_[nonactive_player_id]);
+  for (size_t ridx = 0; ridx < ACTION_RESTRICTION_COUNT; ++ridx) {
+    if (nonactive_restrictions[ridx]) {
+      hash += ((ridx + 1) * mulp) ^ (hash >> 23);
+    }
   }
 
   // Where this board is in the turn order is important to
@@ -188,18 +186,11 @@ Board::Equal(const State* other) const
     return false;
   }
 
-  const uint64_t nonactive_last_action = player_last_actions_[nonactive_player_id];
-  const uint64_t ob_nonactive_last_action = ob->player_last_actions_[nonactive_player_id];
-  if (ActionIdToNextActionDisallowedDirection(nonactive_last_action, ActionDirection::LEFT) !=
-      ActionIdToNextActionDisallowedDirection(ob_nonactive_last_action, ActionDirection::LEFT)) {
-    return false;
-  }
-  if (ActionIdToNextActionDisallowedDirection(nonactive_last_action, ActionDirection::STRAIGHT) !=
-      ActionIdToNextActionDisallowedDirection(ob_nonactive_last_action, ActionDirection::STRAIGHT)) {
-    return false;
-  }
-  if (ActionIdToNextActionDisallowedDirection(nonactive_last_action, ActionDirection::RIGHT) !=
-      ActionIdToNextActionDisallowedDirection(ob_nonactive_last_action, ActionDirection::RIGHT)) {
+  const auto& nonactive_restrictions =
+    ActionIdToRestrictions(player_last_actions_[nonactive_player_id]);
+  const auto& ob_nonactive_restrictions =
+    ActionIdToRestrictions(ob->player_last_actions_[nonactive_player_id]);
+  if (nonactive_restrictions != ob_nonactive_restrictions) {
     return false;
   }
 
@@ -445,24 +436,16 @@ Board::ToString() const
     << " " << dn_label << " "
     << std::string(post_dash_count, '-') << " " << dr_label;
 
-  const bool disallowed_left =
-    ActionIdToNextActionDisallowedDirection(player_last_actions_[active_player_id_], ActionDirection::LEFT);
-  const bool disallowed_straight =
-    ActionIdToNextActionDisallowedDirection(player_last_actions_[active_player_id_], ActionDirection::STRAIGHT);
-  const bool disallowed_right =
-    ActionIdToNextActionDisallowedDirection(player_last_actions_[active_player_id_], ActionDirection::RIGHT);
-  if (disallowed_left || disallowed_straight || disallowed_right) {
+  const auto& restrictions =
+    ActionIdToRestrictions(player_last_actions_[active_player_id_]);
+  if (std::ranges::any_of(restrictions, std::identity{})) {
     sstr
-      << "\n" << players_[active_player_id_]->Name() << " (p" << active_player_id_ << ")"
-      << " cannot choose action in direction(s):";
-    if (disallowed_left) {
-      sstr << " left";
-    }
-    if (disallowed_straight) {
-      sstr << " straight";
-    }
-    if (disallowed_right) {
-      sstr << " right";
+      << "\n" << ActivePlayer()->Name() << " (p" << active_player_id_ << ")"
+      << " action restriction(s):";
+    for (size_t ridx = 0; ridx < ACTION_RESTRICTION_COUNT; ++ridx) {
+      if (restrictions[ridx]) {
+        sstr << " " << ActionRestrictionToString(ActionRestriction(ridx));
+      }
     }
   }
 
@@ -524,18 +507,13 @@ Board::ToDebugString() const
     << "\nNormalization: "
     << ((CellValueAt(MatrixCoordinate(0, 0), CELL_PLANE_NORMALIZATION_IDX) == CELL_ACTIVE) ?
         "NORTH" : "NORTH-EAST");
-  sstr
-    << "\nOpponent-disallowed-left plane: "
-    << ((CellValueAt(MatrixCoordinate(0, 0), CELL_PLANE_OPPONENT_DISALLOWED_LEFT_IDX) == CELL_ACTIVE) ?
-        "ACTIVE" : "EMPTY");
-  sstr
-    << "\nOpponent-disallowed-straight plane: "
-    << ((CellValueAt(MatrixCoordinate(0, 0), CELL_PLANE_OPPONENT_DISALLOWED_STRAIGHT_IDX) == CELL_ACTIVE) ?
-        "ACTIVE" : "EMPTY");
-  sstr
-    << "\nOpponent-disallowed-right plane: "
-    << ((CellValueAt(MatrixCoordinate(0, 0), CELL_PLANE_OPPONENT_DISALLOWED_RIGHT_IDX) == CELL_ACTIVE) ?
-        "ACTIVE" : "EMPTY");
+
+  sstr << "\nOpponent action restrictions: ";
+  for (size_t ridx = 0; ridx < ACTION_RESTRICTION_COUNT; ++ridx) {
+    if (CellValueAt(MatrixCoordinate(0, 0), CELL_PLANE_OPPONENT_RESTRICTION_IDX + ridx) == CELL_ACTIVE) {
+      sstr << " " << ActionRestrictionToString(ActionRestriction(ridx));
+    }
+  }
 
   return sstr.str();
 }
@@ -649,14 +627,17 @@ Board::UpdateCellPlanes()
   }
   assert(ValidateCellPlane(CELL_PLANE_NORMALIZATION_IDX, north_normalized));
 
-  // If the non-active player has a disallowed action direction, then
-  // set the appropriate cell plane to CELL_ACTIVE, otherwise CELL_EMPTY.
-  SetOpponentDisallowedDirectionCellPlane(
-    ActionDirection::LEFT, CELL_PLANE_OPPONENT_DISALLOWED_LEFT_IDX);
-  SetOpponentDisallowedDirectionCellPlane(
-    ActionDirection::STRAIGHT, CELL_PLANE_OPPONENT_DISALLOWED_STRAIGHT_IDX);
-  SetOpponentDisallowedDirectionCellPlane(
-    ActionDirection::RIGHT, CELL_PLANE_OPPONENT_DISALLOWED_RIGHT_IDX);
+  // If the non-active player has an action restriction, then set the
+  // appropriate cell plane to CELL_ACTIVE, otherwise CELL_EMPTY.
+  const auto& nonactive_restrictions =
+    ActionIdToRestrictions(player_last_actions_[OpponentPlayerId()]);
+  for (size_t ridx = 0; ridx < ACTION_RESTRICTION_COUNT; ++ridx) {
+    const float restrict_cv = ((nonactive_restrictions[ridx]) ? CELL_ACTIVE : CELL_EMPTY);
+    if (restrict_cv != CellValueAt(MatrixCoordinate(0, 0), CELL_PLANE_OPPONENT_RESTRICTION_IDX + ridx)) {
+      FillCellPlane(CELL_PLANE_OPPONENT_RESTRICTION_IDX + ridx, restrict_cv);
+    }
+    assert(ValidateCellPlane(CELL_PLANE_OPPONENT_RESTRICTION_IDX + ridx, restrict_cv));
+  }
 }
 
 void
@@ -703,19 +684,6 @@ Board::SetToPlayerOrder(size_t order_index)
   BoardToRelative();
   UpdateCellPlanes();
   UpdateValidActions();
-}
-
-void
-Board::SetOpponentDisallowedDirectionCellPlane(
-  ActionDirection dir, size_t cell_plane_idx)
-{
-  const float disallowed_cv =
-    (ActionIdToNextActionDisallowedDirection(
-      player_last_actions_[OpponentPlayerId()], dir) ? CELL_ACTIVE : CELL_EMPTY);
-  if (disallowed_cv != CellValueAt(MatrixCoordinate(0, 0), cell_plane_idx)) {
-    FillCellPlane(cell_plane_idx, disallowed_cv);
-  }
-  assert(ValidateCellPlane(cell_plane_idx, disallowed_cv));
 }
 
 void

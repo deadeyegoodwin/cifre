@@ -172,7 +172,7 @@ struct BiplaneActionInfo {
   const int64_t orientation_delta;
   const size_t next_valid_action_count;
   const std::array<uint64_t, TOTAL_ACTIONID_COUNT> next_valid_actions;
-  const bool disallowed_left, disallowed_straight, disallowed_right;
+  const std::array<bool, ACTION_RESTRICTION_COUNT> restrictions;
 };
 
 constexpr cifre::array<BiplaneActionInfo, TOTAL_ACTIONID_COUNT> action_info_ {{
@@ -183,28 +183,28 @@ constexpr cifre::array<BiplaneActionInfo, TOTAL_ACTIONID_COUNT> action_info_ {{
   //BiplaneActionInfo { 3, "R", 0, {F, F, F}, +1, 4, { 0, 1, 2, 3} },
   // === Actions ===
   BiplaneActionInfo { ACTION_CONTINUE_90_L, "CONTINUE-90-L", 2, { FL, L, F }, -2,
-    1, { ACTION_STRAIGHT }, true, false, true },
+    1, { ACTION_STRAIGHT }, { true, false, true } },
   BiplaneActionInfo { ACTION_CONTINUE_45_L, "CONTINUE-45-L", 1, { FL, F, F }, -1,
-    1, { ACTION_STRAIGHT }, true, false, true },
+    1, { ACTION_STRAIGHT }, { true, false, true } },
   BiplaneActionInfo { ACTION_BANK_45_L,     "BANK-45-L",     1, { FL, F, F }, -1,
     3, { ACTION_STRAIGHT, ACTION_CONTINUE_45_L, ACTION_CONTINUE_90_L },
-    false, false, true },
+    { false, false, true } },
   BiplaneActionInfo { ACTION_FLAT_45_L,     "FLAT-45-L",     1, { FL, F, F }, -1,
     5, { ACTION_BANK_45_L, ACTION_FLAT_45_L, ACTION_STRAIGHT, ACTION_FLAT_45_R, ACTION_BANK_45_R },
-    false, false, false },
+    { false, false, false } },
   BiplaneActionInfo { ACTION_STRAIGHT,      "STRAIGHT",      1, { F,  F, F },  0,
     5, { ACTION_BANK_45_L, ACTION_FLAT_45_L, ACTION_STRAIGHT, ACTION_FLAT_45_R, ACTION_BANK_45_R },
-    false, false, false },
+    { false, false, false } },
   BiplaneActionInfo { ACTION_FLAT_45_R,     "FLAT-45-R",     1, { FR, F, F },  1,
     5, { ACTION_BANK_45_L, ACTION_FLAT_45_L, ACTION_STRAIGHT, ACTION_FLAT_45_R, ACTION_BANK_45_R },
-    false, false, false },
+    { false, false, false } },
   BiplaneActionInfo { ACTION_BANK_45_R,     "BANK-45-R",     1, { FR, F, F },  1,
     3, { ACTION_STRAIGHT, ACTION_CONTINUE_45_R, ACTION_CONTINUE_90_R },
-    true, false, false },
+    { true, false, false } },
   BiplaneActionInfo { ACTION_CONTINUE_45_R, "CONTINUE-45-R", 1, { FR, F, F },  1,
-    1, { ACTION_STRAIGHT }, true, false, true },
+    1, { ACTION_STRAIGHT }, { true, false, true } },
   BiplaneActionInfo { ACTION_CONTINUE_90_R, "CONTINUE-90-R", 2, { FR, R, F },  2,
-    1, { ACTION_STRAIGHT }, true, false, true }
+    1, { ACTION_STRAIGHT }, { true, false, true } }
 }};
 
 struct BiplaneActionOutcome {
@@ -299,20 +299,24 @@ ActionIdToValidNextActionIds(uint64_t aid, size_t& count)
   return action_info_[aid].next_valid_actions;
 }
 
-bool
-ActionIdToNextActionDisallowedDirection(
-  const uint64_t aid, const ActionDirection dir)
+std::string
+ActionRestrictionToString(ActionRestriction ar)
 {
-  switch (dir) {
-  case ActionDirection::LEFT:
-    return action_info_[aid].disallowed_left;
-  case ActionDirection::STRAIGHT:
-    return action_info_[aid].disallowed_straight;
-  case ActionDirection::RIGHT:
-    return action_info_[aid].disallowed_right;
+  switch (ar) {
+  case ActionRestriction::LEFT:      return "LEFT";
+  case ActionRestriction::STRAIGHT:  return "STRAIGHT";
+  case ActionRestriction::RIGHT:     return "RIGHT";
   }
 
-  return true; // unreachable
+  // unreachable
+  return "<unknown>";
+}
+
+const std::array<bool, ACTION_RESTRICTION_COUNT>&
+ActionIdToRestrictions(const uint64_t aid)
+{
+  assert(aid < TOTAL_ACTIONID_COUNT);
+  return action_info_[aid].restrictions;
 }
 
 }} // namespace cifre::biplane

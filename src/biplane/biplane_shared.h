@@ -45,12 +45,20 @@ std::string AbsoluteOrientationToShortString(AbsoluteOrientation o);
 constexpr size_t ACTION_STEP_STRAIGHT = 3;
 constexpr size_t ACTION_STEP_DIAGONAL = 2;
 
-// Action directions.
-enum class ActionDirection {
+// ActionRestriction
+//
+// Restriction on set of valid actions. For example, LEFT, indicates
+// that left-turning actions are restricted/not-allowed.
+enum class ActionRestriction {
   LEFT = 0,
   STRAIGHT = 1,
   RIGHT = 2
 };
+
+constexpr size_t ACTION_RESTRICTION_COUNT = 3;
+
+// Return string representation of an action restriction.
+std::string ActionRestrictionToString(ActionRestriction ar);
 
 // Action IDs.
 constexpr uint64_t ACTION_CONTINUE_90_L = 0;
@@ -84,10 +92,10 @@ void ActionIdToAbsoluteOutcome(
 const std::array<uint64_t, TOTAL_ACTIONID_COUNT>&
 ActionIdToValidNextActionIds(uint64_t aid, size_t& count);
 
-// Return true if it is disallowed to perform a 'dir'ection action
-// immediately after action 'aid'.
-bool ActionIdToNextActionDisallowedDirection(
-  const uint64_t aid, const ActionDirection dir);
+// Return true/false indicating, for each action restriction, if that
+// restriction applies to action 'aid'.
+const std::array<bool, ACTION_RESTRICTION_COUNT>&
+ActionIdToRestrictions(const uint64_t aid);
 
 //
 // Normalization
